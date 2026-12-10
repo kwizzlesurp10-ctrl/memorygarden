@@ -6,8 +6,8 @@ import {
   treeFootprintHalfW,
   type ResolvedMemoryScenePlacement,
 } from '@/lib/garden/memory-scene-layout'
-import { projectWorldToScene } from '@/lib/garden/landscape-world'
-import { WORLD_COTTAGE } from '@/lib/garden/landscape-world-layout'
+import { projectWorldToScene, projectWorldToSky, type PlantFacing } from '@/lib/garden/landscape-world'
+import { WORLD_COTTAGE, WORLD_SUN } from '@/lib/garden/landscape-world-layout'
 /** Moon disc used in default night palette framing (MOONLIT_WATER). */
 const FRAMING_MOON = { x: 320, y: 150, r: 34 } as const
 
@@ -15,7 +15,14 @@ const SCENE_ART_BLEED = 120
 const MOBILE_MAX_PX = 640
 const EDGE_PAD = 36
 const DESKTOP_EDGE_PAD = 40
-const LANDMARK_PAD = 52
+const MIN_CLIENT_MARGIN_PX = 16
+
+const SHED_FACING_SCALE: Record<PlantFacing, number> = {
+  front: 1.16,
+  back: 1.02,
+  left: 1.12,
+  right: 1.12,
+}
 const FRAMING_REFERENCE_VIEW = 'pond' as const satisfies GardenLandscapeView
 const FULL_MIN_X = -SCENE_ART_BLEED
 const FULL_MAX_X = SCENE_W + SCENE_ART_BLEED
@@ -69,17 +76,36 @@ function sceneBounds(
   return { minX, maxX, minY, maxY }
 }
 
-function landmarkBounds(view: GardenLandscapeView): { minX: number; maxX: number; minY: number; maxY: number } {
-  const shed = projectWorldToScene(WORLD_COTTAGE, view, {
+function shedDrawScale(facing: PlantFacing): number {
+  return SHED_FACING_SCALE[facing]
+}
+
+/** Matches `garden-world-scenery` cottage placement (roof + chimney included). */
+export function cottageFramingBounds(view: GardenLandscapeView): {
+  minX: number
+  maxX: number
+  minY: number
+  maxY: number
+} {
+  const shedProj = projectWorldToScene(WORLD_COTTAGE, view, {
     objectYaw: WORLD_COTTAGE.yaw,
     layer: 'near',
   })
-  const half = 76 * shed.scale
+  const shedScale = shedProj.scale * shedDrawScale(shedProj.facing)
+  const shedFootprint =
+    shedProj.facing === 'front' || shedProj.facing === 'back' ? 54 : 58
+  const shedX = Math.max(shedFootprint * shedScale * 0.58, shedProj.x)
+  const meadowScale = view === 'meadow' && shedX > shedProj.x ? shedScale * 0.92 : shedScale
+  const scale = meadowScale
+  const localMinX = -56
+  const localMaxX = 56
+  const localMinY = -76
+  const localMaxY = 6
   return {
-    minX: shed.x - half - LANDMARK_PAD,
-    maxX: shed.x + half + LANDMARK_PAD,
-    minY: shed.y - 140 * shed.scale,
-    maxY: SCENE_H - 16,
+    minX: shedX + localMinX * scale,
+    maxX: shedX + localMaxX * scale,
+    minY: shedProj.y + localMinY * scale,
+    maxY: shedProj.y + localMaxY * scale,
   }
 }
 
@@ -87,11 +113,32 @@ function moonBounds(): { minX: number; maxX: number; minY: number; maxY: number 
   const { x, y, r } = FRAMING_MOON
   const glow = r * 2.4
   return {
-    minX: x - glow - 12,
-    maxX: x + glow + 12,
-    minY: y - glow - 12,
-    maxY: y + glow + 12,
+    minX: x - glow - 14,
+    maxX: x + glow + 16,
+    minY: y - glow - 14,
+    maxY: y + glow + 14,
   }
+}
+
+function skyBodiesBounds(view: GardenLandscapeView): {
+  minX: number
+  maxX: number
+  minY: number
+  maxY: number
+} {
+  const moon = moonBounds()
+  const sun = projectWorldToSky(WORLD_SUN, view)
+  const sunPad = 54
+  return mergeBounds(moon, {
+    minX: sun.x - sunPad,
+    maxX: sun.x + sunPad,
+    minY: sun.y - sunPad,
+    maxY: sun.y + sunPad,
+  })
+}
+
+export function sceneMarginForViewport(viewport: { w: number; h: number }): number {
+  return (MIN_CLIENT_MARGIN_PX * SCENE_H) / Math.max(1, viewport.h)
 }
 
 function mergeBounds(
@@ -113,11 +160,10 @@ function compositionBounds(
   edgePad: number,
 ): { minX: number; maxX: number } {
   const plants = sceneBounds(layout, memories)
-  const merged = plants
-    ? mergeBounds(plants, landmarkBounds(view))
-    : landmarkBounds(view)
-  const withMoon = mergeBounds(merged, moonBounds())
-  return { minX: withMoon.minX - edgePad, maxX: withMoon.maxX + edgePad }
+  const cottage = cottageFramingBounds(view)
+  const merged = plants ? mergeBounds(plants, cottage) : cottage
+  const withSky = mergeBounds(merged, skyBodiesBounds(view))
+  return { minX: withSky.minX - edgePad, maxX: withSky.maxX + edgePad }
 }
 
 function clampViewWindow(minX: number, viewW: number): { minX: number; viewW: number } {
@@ -131,26 +177,36 @@ function clampViewWindow(minX: number, viewW: number): { minX: number; viewW: nu
   return { minX: x0, viewW }
 }
 
-function sliceViewBoxForBounds(
+function fitViewBoxForBounds(
   fitBounds: { minX: number; maxX: number },
   viewport: { w: number; h: number },
-  pondZoomViewW?: number,
+  widthFloor?: number,
 ): string {
+  const margin = sceneMarginForViewport(viewport)
+  const reqMin = fitBounds.minX - margin
+  const reqMax = fitBounds.maxX + margin
   const ar = viewport.w / Math.max(1, viewport.h)
-  const contentMin = fitBounds.minX
-  const contentMax = fitBounds.maxX
-  const contentW = Math.max(80, contentMax - contentMin)
-  const cx = (contentMin + contentMax) / 2
   const minVisibleW = SCENE_H * ar
+  const needW = Math.max(80, reqMax - reqMin)
 
-  let viewW = Math.max(minVisibleW, contentW)
-  if (pondZoomViewW !== undefined) {
-    viewW = Math.max(pondZoomViewW, contentW, minVisibleW)
+  let viewW = Math.max(needW, minVisibleW)
+  if (widthFloor !== undefined) {
+    viewW = Math.max(widthFloor, viewW, minVisibleW)
   }
   viewW = Math.min(FULL_SPAN_X, viewW)
 
-  const { minX, viewW: w } = clampViewWindow(cx - viewW / 2, viewW)
-  return `${minX} 0 ${w} ${SCENE_H}`
+  let minX = (reqMin + reqMax) / 2 - viewW / 2
+  if (reqMin < minX + margin) minX = reqMin - margin
+  if (reqMax > minX + viewW - margin) minX = reqMax + margin - viewW
+
+  let clamped = clampViewWindow(minX, viewW)
+  if (reqMin < clamped.minX + margin || reqMax > clamped.minX + clamped.viewW - margin) {
+    viewW = Math.min(FULL_SPAN_X, Math.max(clamped.viewW, needW + margin * 2, minVisibleW))
+    minX = reqMin - margin
+    clamped = clampViewWindow(minX, viewW)
+  }
+
+  return `${clamped.minX} 0 ${clamped.viewW} ${SCENE_H}`
 }
 
 export function parseSceneViewBox(viewBox: string): { x: number; y: number; w: number; h: number } {
@@ -230,43 +286,6 @@ function mainLegacyMobilePondFraming(
   return { layout: nextLayout, viewBox, fitScale }
 }
 
-function mobileViewBoxPondZoom(
-  activeBounds: { minX: number; maxX: number },
-  viewport: { w: number; h: number },
-  pondViewW: number,
-  edgePad: number,
-): string {
-  const contentMin = activeBounds.minX
-  const contentMax = activeBounds.maxX
-  const contentW = contentMax - contentMin
-  const cx = (contentMin + contentMax) / 2
-  const ar = viewport.w / Math.max(1, viewport.h)
-  const minVisibleW = SCENE_H * ar
-
-  let viewW = Math.max(pondViewW, contentW, minVisibleW)
-  viewW = Math.min(FULL_SPAN_X, viewW)
-
-  let minX = cx - viewW / 2
-  const clamped = clampViewWindow(minX, viewW)
-  minX = clamped.minX
-  viewW = clamped.viewW
-
-  if (contentMin < minX + edgePad * 0.25) {
-    minX = Math.max(FULL_MIN_X, contentMin - edgePad)
-    if (minX + viewW > FULL_MAX_X) minX = FULL_MAX_X - viewW
-  }
-  if (contentMax > minX + viewW - edgePad * 0.25) {
-    const needW = contentMax - contentMin + edgePad * 2
-    viewW = Math.min(FULL_SPAN_X, Math.max(viewW, needW, minVisibleW))
-    minX = cx - viewW / 2
-    const recentered = clampViewWindow(minX, viewW)
-    minX = recentered.minX
-    viewW = recentered.viewW
-  }
-
-  return `${minX} 0 ${viewW} ${SCENE_H}`
-}
-
 export function frameGardenSceneForViewport(
   layout: Map<string, ResolvedMemoryScenePlacement>,
   memories: readonly Memory[],
@@ -290,7 +309,7 @@ export function frameGardenSceneForViewport(
   if (!isMobile) {
     if (landscapeView === FRAMING_REFERENCE_VIEW) {
       const pondBounds = compositionBounds(pondLayout, memories, FRAMING_REFERENCE_VIEW, edgePad)
-      const viewBox = sliceViewBoxForBounds(pondBounds, viewport, pondDesktopW)
+      const viewBox = fitViewBoxForBounds(pondBounds, viewport, pondDesktopW)
       return {
         layout,
         viewBox,
@@ -298,7 +317,7 @@ export function frameGardenSceneForViewport(
       }
     }
     const activeBounds = compositionBounds(layout, memories, landscapeView, edgePad)
-    const viewBox = sliceViewBoxForBounds(activeBounds, viewport, pondDesktopW)
+    const viewBox = fitViewBoxForBounds(activeBounds, viewport, pondDesktopW)
     return {
       layout,
       viewBox,
@@ -320,7 +339,7 @@ export function frameGardenSceneForViewport(
 
   const scaled = scaleLayoutUniform(layout, memories, refFitScale)
   const activeBounds = compositionBounds(scaled, memories, landscapeView, edgePad)
-  const viewBox = mobileViewBoxPondZoom(activeBounds, viewport, refViewW, edgePad)
+  const viewBox = fitViewBoxForBounds(activeBounds, viewport, refViewW)
 
   return {
     layout: scaled,

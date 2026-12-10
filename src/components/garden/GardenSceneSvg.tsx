@@ -374,6 +374,7 @@ export const GardenSkyLayer = forwardRef<SVGGElement, GardenSkyLayerProps>(funct
       {C.moon ? (
         <>
           <circle
+            data-testid="garden-framing-moon"
             cx={C.moon.x}
             cy={C.moon.y}
             r={C.moon.r * 2.4}

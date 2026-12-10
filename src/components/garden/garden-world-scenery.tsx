@@ -97,6 +97,7 @@ export function buildWorldSceneryItems(
     depth: shedProj.depth + 2,
     node: (
       <g
+        data-testid="garden-framing-cottage"
         transform={`translate(${shedX} ${shedY}) scale(${meadowScale})`}
         style={{ cursor: onShedClick ? 'pointer' : undefined }}
         onClick={onShedClick}

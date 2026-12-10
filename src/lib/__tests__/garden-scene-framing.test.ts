@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import {
+  cottageFramingBounds,
   DEFAULT_SCENE_VIEWBOX,
   frameGardenSceneForViewport,
   GARDEN_SCENE_ASPECT,
   parseSceneViewBox,
+  sceneMarginForViewport,
 } from '@/lib/garden/garden-scene-framing'
 import { layoutMemoryPlantsForView } from '@/lib/garden/memory-scene-layout'
 import type { Memory } from '@/lib/types'
@@ -78,6 +80,17 @@ describe('frameGardenSceneForViewport', () => {
       ).w
       expect(otherW).toBe(pondW)
     }
+  })
+
+  it('keeps meadow cottage inside mobile viewBox horizontally', () => {
+    const memories = edgeMemories()
+    const layout = layoutMemoryPlantsForView(memories, 'meadow')
+    const framed = frameGardenSceneForViewport(layout, memories, { w: 390, h: 844 }, 'meadow')
+    const vb = parseSceneViewBox(framed.viewBox)
+    const margin = sceneMarginForViewport({ w: 390, h: 844 })
+    const cottage = cottageFramingBounds('meadow')
+    expect(cottage.minX).toBeGreaterThanOrEqual(vb.x + margin - 1)
+    expect(cottage.maxX).toBeLessThanOrEqual(vb.x + vb.w - margin + 1)
   })
 
   it('fills mobile with full scene height (no vertical letterbox window)', () => {
