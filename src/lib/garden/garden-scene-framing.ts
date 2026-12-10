@@ -6,8 +6,8 @@ import {
   treeFootprintHalfW,
   type ResolvedMemoryScenePlacement,
 } from '@/lib/garden/memory-scene-layout'
-import { projectWorldToScene, projectWorldToSky, type PlantFacing } from '@/lib/garden/landscape-world'
-import { WORLD_COTTAGE, WORLD_SUN } from '@/lib/garden/landscape-world-layout'
+import { projectWorldToScene, type PlantFacing } from '@/lib/garden/landscape-world'
+import { WORLD_COTTAGE } from '@/lib/garden/landscape-world-layout'
 /** Moon disc used in default night palette framing (MOONLIT_WATER). */
 const FRAMING_MOON = { x: 320, y: 150, r: 34 } as const
 
@@ -80,6 +80,27 @@ function shedDrawScale(facing: PlantFacing): number {
   return SHED_FACING_SCALE[facing]
 }
 
+/** Storybook shed art extents in local coords (roof eaves + chimney). */
+function facingLocalExtent(facing: PlantFacing): {
+  minX: number
+  maxX: number
+  minY: number
+  maxY: number
+} {
+  switch (facing) {
+    case 'front':
+    case 'left':
+    case 'right':
+      return { minX: -72, maxX: 66, minY: -82, maxY: 14 }
+    case 'back':
+      return { minX: -50, maxX: 50, minY: -68, maxY: 8 }
+    default: {
+      const _exhaustive: never = facing
+      return _exhaustive
+    }
+  }
+}
+
 /** Matches `garden-world-scenery` cottage placement (roof + chimney included). */
 export function cottageFramingBounds(view: GardenLandscapeView): {
   minX: number
@@ -97,15 +118,13 @@ export function cottageFramingBounds(view: GardenLandscapeView): {
   const shedX = Math.max(shedFootprint * shedScale * 0.58, shedProj.x)
   const meadowScale = view === 'meadow' && shedX > shedProj.x ? shedScale * 0.92 : shedScale
   const scale = meadowScale
-  const localMinX = -56
-  const localMaxX = 56
-  const localMinY = -76
-  const localMaxY = 6
+  const local = facingLocalExtent(shedProj.facing)
+  const bleed = 8
   return {
-    minX: shedX + localMinX * scale,
-    maxX: shedX + localMaxX * scale,
-    minY: shedProj.y + localMinY * scale,
-    maxY: shedProj.y + localMaxY * scale,
+    minX: shedX + local.minX * scale - bleed,
+    maxX: shedX + local.maxX * scale + bleed,
+    minY: shedProj.y + local.minY * scale - bleed,
+    maxY: shedProj.y + local.maxY * scale + bleed,
   }
 }
 
@@ -120,21 +139,13 @@ function moonBounds(): { minX: number; maxX: number; minY: number; maxY: number 
   }
 }
 
-function skyBodiesBounds(view: GardenLandscapeView): {
+function skyBodiesBounds(_view: GardenLandscapeView): {
   minX: number
   maxX: number
   minY: number
   maxY: number
 } {
-  const moon = moonBounds()
-  const sun = projectWorldToSky(WORLD_SUN, view)
-  const sunPad = 54
-  return mergeBounds(moon, {
-    minX: sun.x - sunPad,
-    maxX: sun.x + sunPad,
-    minY: sun.y - sunPad,
-    maxY: sun.y + sunPad,
-  })
+  return moonBounds()
 }
 
 export function sceneMarginForViewport(viewport: { w: number; h: number }): number {
@@ -158,12 +169,32 @@ function compositionBounds(
   memories: readonly Memory[],
   view: GardenLandscapeView,
   edgePad: number,
-): { minX: number; maxX: number } {
+): { minX: number; maxX: number; minY: number; maxY: number } {
   const plants = sceneBounds(layout, memories)
   const cottage = cottageFramingBounds(view)
   const merged = plants ? mergeBounds(plants, cottage) : cottage
   const withSky = mergeBounds(merged, skyBodiesBounds(view))
-  return { minX: withSky.minX - edgePad, maxX: withSky.maxX + edgePad }
+  return {
+    minX: withSky.minX - edgePad,
+    maxX: withSky.maxX + edgePad,
+    minY: withSky.minY - edgePad,
+    maxY: withSky.maxY + edgePad,
+  }
+}
+
+export function visibleSceneBand(
+  viewBox: { x: number; w: number },
+  viewport: { w: number; h: number },
+): { minX: number; maxX: number; minY: number; maxY: number } {
+  const scale = Math.max(viewport.w / viewBox.w, viewport.h / SCENE_H)
+  const visW = viewport.w / scale
+  const visH = viewport.h / scale
+  return {
+    minX: viewBox.x + (viewBox.w - visW) / 2,
+    maxX: viewBox.x + (viewBox.w + visW) / 2,
+    minY: (SCENE_H - visH) / 2,
+    maxY: (SCENE_H + visH) / 2,
+  }
 }
 
 function clampViewWindow(minX: number, viewW: number): { minX: number; viewW: number } {
@@ -178,16 +209,18 @@ function clampViewWindow(minX: number, viewW: number): { minX: number; viewW: nu
 }
 
 function fitViewBoxForBounds(
-  fitBounds: { minX: number; maxX: number },
+  fitBounds: { minX: number; maxX: number; minY: number; maxY: number },
   viewport: { w: number; h: number },
   widthFloor?: number,
 ): string {
   const margin = sceneMarginForViewport(viewport)
-  const reqMin = fitBounds.minX - margin
-  const reqMax = fitBounds.maxX + margin
+  const reqMinX = fitBounds.minX - margin
+  const reqMaxX = fitBounds.maxX + margin
+  const reqMinY = fitBounds.minY - margin
+  const reqMaxY = fitBounds.maxY + margin
   const ar = viewport.w / Math.max(1, viewport.h)
   const minVisibleW = SCENE_H * ar
-  const needW = Math.max(80, reqMax - reqMin)
+  const needW = Math.max(80, reqMaxX - reqMinX)
 
   let viewW = Math.max(needW, minVisibleW)
   if (widthFloor !== undefined) {
@@ -195,18 +228,95 @@ function fitViewBoxForBounds(
   }
   viewW = Math.min(FULL_SPAN_X, viewW)
 
-  let minX = (reqMin + reqMax) / 2 - viewW / 2
-  if (reqMin < minX + margin) minX = reqMin - margin
-  if (reqMax > minX + viewW - margin) minX = reqMax + margin - viewW
+  let minX = (reqMinX + reqMaxX) / 2 - viewW / 2
+  if (reqMinX < minX + margin) minX = reqMinX - margin
+  if (reqMaxX > minX + viewW - margin) minX = reqMaxX + margin - viewW
 
   let clamped = clampViewWindow(minX, viewW)
-  if (reqMin < clamped.minX + margin || reqMax > clamped.minX + clamped.viewW - margin) {
-    viewW = Math.min(FULL_SPAN_X, Math.max(clamped.viewW, needW + margin * 2, minVisibleW))
-    minX = reqMin - margin
+
+  const fitsInBand = (box: { x: number; w: number }) => {
+    const band = visibleSceneBand(box, viewport)
+    return (
+      reqMinX >= band.minX - 0.5 &&
+      reqMaxX <= band.maxX + 0.5 &&
+      reqMinY >= band.minY - 0.5 &&
+      reqMaxY <= band.maxY + 0.5
+    )
+  }
+
+  while (clamped.viewW < FULL_SPAN_X - 1) {
+    const band = visibleSceneBand(clamped, viewport)
+    const verticalMiss =
+      reqMinY < band.minY - 0.5 || reqMaxY > band.maxY + 0.5
+    if (!verticalMiss) break
+    viewW = Math.min(FULL_SPAN_X, clamped.viewW + 24)
+    minX = (reqMinX + reqMaxX) / 2 - viewW / 2
+    if (reqMinX < minX + margin) minX = reqMinX - margin
+    if (reqMaxX > minX + viewW - margin) minX = reqMaxX + margin - viewW
     clamped = clampViewWindow(minX, viewW)
   }
 
+  if (reqMinX < clamped.minX + margin || reqMaxX > clamped.minX + clamped.viewW - margin) {
+    viewW = Math.min(FULL_SPAN_X, Math.max(clamped.viewW, needW + margin * 2, minVisibleW))
+    minX = reqMinX - margin
+    clamped = clampViewWindow(minX, viewW)
+  }
+
+  clamped = panViewBoxForHeightLimitedSlice(clamped, viewport, reqMinX, reqMaxX, margin)
+  if (!sliceBandFitsReq(clamped, viewport, reqMinX, reqMaxX, reqMinY, reqMaxY, margin)) {
+    viewW = Math.max(needW + margin * 2, minVisibleW)
+    viewW = Math.min(FULL_SPAN_X, viewW)
+    minX = reqMinX - margin
+    clamped = clampViewWindow(minX, viewW)
+    clamped = panViewBoxForHeightLimitedSlice(clamped, viewport, reqMinX, reqMaxX, margin)
+  }
+
   return `${clamped.minX} 0 ${clamped.viewW} ${SCENE_H}`
+}
+
+function sliceBandFitsReq(
+  clamped: { minX: number; viewW: number },
+  viewport: { w: number; h: number },
+  reqMinX: number,
+  reqMaxX: number,
+  reqMinY: number,
+  reqMaxY: number,
+  margin: number,
+): boolean {
+  const band = visibleSceneBand(clamped, viewport)
+  return (
+    reqMinX >= band.minX + margin - 0.5 &&
+    reqMaxX <= band.maxX - margin + 0.5 &&
+    reqMinY >= band.minY + margin - 0.5 &&
+    reqMaxY <= band.maxY - margin + 0.5
+  )
+}
+
+/** When slice scale is height-limited, visible width is fixed — pan viewBox X inside clamp. */
+function panViewBoxForHeightLimitedSlice(
+  clamped: { minX: number; viewW: number },
+  viewport: { w: number; h: number },
+  reqMinX: number,
+  reqMaxX: number,
+  margin: number,
+): { minX: number; viewW: number } {
+  const scale = Math.max(viewport.w / clamped.viewW, viewport.h / SCENE_H)
+  if (scale > viewport.w / clamped.viewW + 1e-6) {
+    return clamped
+  }
+  const visW = viewport.w / scale
+  if (visW >= clamped.viewW - 0.5) {
+    return clamped
+  }
+  const panMinX = reqMaxX + margin - (clamped.viewW + visW) / 2
+  const panMaxX = reqMinX - margin - (clamped.viewW - visW) / 2
+  if (panMinX > panMaxX + 0.5) {
+    const minX = reqMinX - margin
+    return clampViewWindow(minX, clamped.viewW)
+  }
+  const preferred = (reqMinX + reqMaxX) / 2 - clamped.viewW / 2
+  const minX = Math.max(panMinX, Math.min(panMaxX, preferred))
+  return clampViewWindow(minX, clamped.viewW)
 }
 
 export function parseSceneViewBox(viewBox: string): { x: number; y: number; w: number; h: number } {
@@ -338,8 +448,15 @@ export function frameGardenSceneForViewport(
   }
 
   const scaled = scaleLayoutUniform(layout, memories, refFitScale)
-  const activeBounds = compositionBounds(scaled, memories, landscapeView, edgePad)
-  const viewBox = fitViewBoxForBounds(activeBounds, viewport, refViewW)
+  const cottage = cottageFramingBounds(landscapeView)
+  const moon = skyBodiesBounds(landscapeView)
+  const activeBounds = {
+    minX: cottage.minX,
+    maxX: cottage.maxX,
+    minY: Math.min(cottage.minY, moon.minY),
+    maxY: Math.max(cottage.maxY, moon.maxY),
+  }
+  const viewBox = fitViewBoxForBounds(activeBounds, viewport)
 
   return {
     layout: scaled,

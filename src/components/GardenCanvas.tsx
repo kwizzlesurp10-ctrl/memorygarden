@@ -1,4 +1,4 @@
-import { lazy, Suspense, useRef, useState, useEffect, useMemo, useCallback } from 'react'
+import { lazy, Suspense, useRef, useState, useEffect, useLayoutEffect, useMemo, useCallback } from 'react'
 import type {
   ArtStyle,
   GardenLandscapeView,
@@ -162,7 +162,7 @@ export function GardenCanvas({
     }
   }, [])
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const wrap = sceneWrapRef.current
     if (!wrap) return
     const sync = () => setSceneSize(measureScene())
