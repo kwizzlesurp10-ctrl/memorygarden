@@ -245,7 +245,7 @@ function fitViewBoxForBounds(
   }
 
   while (clamped.viewW < FULL_SPAN_X - 1) {
-    const band = visibleSceneBand(clamped, viewport)
+    const band = visibleSceneBand({ x: clamped.minX, w: clamped.viewW }, viewport)
     const verticalMiss =
       reqMinY < band.minY - 0.5 || reqMaxY > band.maxY + 0.5
     if (!verticalMiss) break
@@ -283,7 +283,7 @@ function sliceBandFitsReq(
   reqMaxY: number,
   margin: number,
 ): boolean {
-  const band = visibleSceneBand(clamped, viewport)
+  const band = visibleSceneBand({ x: clamped.minX, w: clamped.viewW }, viewport)
   return (
     reqMinX >= band.minX + margin - 0.5 &&
     reqMaxX <= band.maxX - margin + 0.5 &&
