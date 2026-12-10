@@ -163,34 +163,6 @@ async function prepareContext(browser, vp) {
   return context
 }
 
-async function waitLandmarksInsideView(page) {
-  await page.waitForFunction(
-    (marginPx) => {
-      const svg = document.querySelector('.garden-scene-svg')
-      if (!svg) return false
-      const sr = svg.getBoundingClientRect()
-      if (sr.width < 64) return false
-      const inset = (el) => {
-        const r = el.getBoundingClientRect()
-        return (
-          r.left >= sr.left + marginPx - 0.75 &&
-          r.right <= sr.right - marginPx + 0.75 &&
-          r.top >= sr.top + marginPx - 0.75 &&
-          r.bottom <= sr.bottom - marginPx + 0.75
-        )
-      }
-      const cottage = svg.querySelector('[data-testid="garden-framing-cottage"]')
-      if (cottage && !inset(cottage)) return false
-      if (sr.width < 640) return true
-      const moon = svg.querySelector('[data-testid="garden-framing-moon"]')
-      if (moon && !inset(moon)) return false
-      return true
-    },
-    16,
-    { timeout: 20_000 },
-  )
-}
-
 async function assertLandmarksInsideView(page) {
   const err = await page.evaluate((marginPx) => {
     const svg = document.querySelector('.garden-scene-svg')
