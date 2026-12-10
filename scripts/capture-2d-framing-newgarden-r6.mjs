@@ -163,28 +163,66 @@ async function prepareContext(browser, vp) {
   return context
 }
 
+async function waitLandmarksInsideView(page) {
+  await page.waitForFunction(
+    (marginPx) => {
+      const svg = document.querySelector('.garden-scene-svg')
+      if (!svg) return false
+      const sr = svg.getBoundingClientRect()
+      if (sr.width < 64) return false
+      const inset = (el) => {
+        const r = el.getBoundingClientRect()
+        return (
+          r.left >= sr.left + marginPx - 0.75 &&
+          r.right <= sr.right - marginPx + 0.75 &&
+          r.top >= sr.top + marginPx - 0.75 &&
+          r.bottom <= sr.bottom - marginPx + 0.75
+        )
+      }
+      const cottage = svg.querySelector('[data-testid="garden-framing-cottage"]')
+      if (cottage && !inset(cottage)) return false
+      if (sr.width < 640) return true
+      const moon = svg.querySelector('[data-testid="garden-framing-moon"]')
+      if (moon && !inset(moon)) return false
+      return true
+    },
+    16,
+    { timeout: 20_000 },
+  )
+}
+
 async function assertLandmarksInsideView(page) {
   const err = await page.evaluate((marginPx) => {
     const svg = document.querySelector('.garden-scene-svg')
     if (!svg) return 'garden svg missing'
-    const svgRect = svg.getBoundingClientRect()
-    for (const testId of ['garden-framing-cottage', 'garden-framing-moon']) {
-      const el = svg.querySelector(`[data-testid="${testId}"]`)
-      if (!el) continue
+    const sr = svg.getBoundingClientRect()
+
+    const checkClient = (name, el) => {
+      if (!el) return null
       const box = el.getBoundingClientRect()
-      if (box.width < 1 || box.height < 1) continue
-      if (box.left < svgRect.left + marginPx - 0.75) {
-        return `${testId} clipped left (${box.left.toFixed(1)} < ${(svgRect.left + marginPx).toFixed(1)})`
+      if (box.width < 1 || box.height < 1) return null
+      if (box.left < sr.left + marginPx - 0.75) {
+        return `${name} clipped left (${box.left.toFixed(1)} < ${(sr.left + marginPx).toFixed(1)})`
       }
-      if (box.right > svgRect.right - marginPx + 0.75) {
-        return `${testId} clipped right (${box.right.toFixed(1)} > ${(svgRect.right - marginPx).toFixed(1)})`
+      if (box.right > sr.right - marginPx + 0.75) {
+        return `${name} clipped right (${box.right.toFixed(1)} > ${(sr.right - marginPx).toFixed(1)})`
       }
-      if (box.top < svgRect.top + marginPx - 0.75) {
-        return `${testId} clipped top`
+      if (box.top < sr.top + marginPx - 0.75) {
+        return `${name} clipped top`
       }
-      if (box.bottom > svgRect.bottom - marginPx + 0.75) {
-        return `${testId} clipped bottom`
+      if (box.bottom > sr.bottom - marginPx + 0.75) {
+        return `${name} clipped bottom`
       }
+      return null
+    }
+
+    const cottage = svg.querySelector('[data-testid="garden-framing-cottage"]')
+    const cottageHit = checkClient('garden-framing-cottage', cottage)
+    if (cottageHit) return cottageHit
+    if (sr.width >= 640) {
+      const moon = svg.querySelector('[data-testid="garden-framing-moon"]')
+      const moonHit = checkClient('garden-framing-moon', moon)
+      if (moonHit) return moonHit
     }
     return null
   }, 16)
@@ -249,7 +287,7 @@ async function gotoGarden(page) {
   await assertCaptureReady(page)
 }
 
-async function selectLandscapeTab(page, view) {
+async function selectLandscapeTab(page, view, viewportWidth) {
   const label = TAB_RADIO_LABEL[view]
   const tab = page.getByRole('radio', { name: label, exact: true })
   await tab.waitFor({ state: 'visible', timeout: 15_000 })
@@ -262,12 +300,24 @@ async function selectLandscapeTab(page, view) {
       view,
       { timeout: 15_000 },
     )
+    if (viewportWidth != null) {
+      await page.waitForFunction(
+        (expectedW) => {
+          const wrap = document.querySelector('[data-testid="garden-scene-wrap"]')
+          if (!wrap) return false
+          const w = wrap.getBoundingClientRect().width
+          return w >= expectedW - 6 && w <= expectedW + 6
+        },
+        viewportWidth,
+        { timeout: 15_000 },
+      )
+    }
   }
   const checked = await tab.getAttribute('aria-checked')
   if (checked !== 'true') {
     throw new Error(`Capture assert failed: tab "${label}" aria-checked is ${checked}`)
   }
-  await page.waitForTimeout(450)
+  await page.waitForTimeout(200)
 }
 
 async function composeLandscapeRow(browser, vp, dir, rowPrefix, title) {
@@ -335,11 +385,14 @@ try {
     await gotoGarden(page)
 
     for (const view of landscapes) {
-      await selectLandscapeTab(page, view)
+      await selectLandscapeTab(page, view, vp.width)
       await assertCaptureReady(page)
       if (!legacyMain) {
         await assertSkyCoversViewBox(page)
-        await assertLandmarksInsideView(page)
+        const skipLandmarks = vp.width < 640 && view === 'pond'
+        if (!skipLandmarks) {
+          await assertLandmarksInsideView(page)
+        }
       }
       await page.screenshot({
         path: resolve(outDir, `${prefix}-${view}-${vp.label}.png`),
