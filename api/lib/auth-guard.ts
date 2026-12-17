@@ -2,8 +2,8 @@ import {
   extractBearerToken,
   verifyNeonAuthJwt,
   type VerifiedNeonSession,
-} from './neon-jwt'
-import { findNeonUserForLocalId, loadAccountLinkSnapshot, type SqlTag } from './account-linking'
+} from './neon-jwt.js'
+import { findNeonUserForLocalId, loadAccountLinkSnapshot, type SqlTag } from './account-linking.js'
 
 export type RequestAuth =
   | { mode: 'legacy' }

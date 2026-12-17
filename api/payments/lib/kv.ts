@@ -12,7 +12,7 @@ export function getKvEnv(): SyncEnv | null {
   return { url, token }
 }
 
-export { isValidUserId } from '../../lib/api-ids'
+export { isValidUserId } from '../../lib/api-ids.js'
 
 function entitlementsKey(userId: string): string {
   return `mg:entitlements:${userId}`

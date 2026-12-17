@@ -1,9 +1,9 @@
-import { resolveRequestAuth } from '../lib/auth-guard'
-import { getNeonSql } from '../lib/db'
-import { resolveLocalUserIdForProtectedRoute } from '../lib/session-user-id'
-import { getKvEnv } from './lib/kv'
-import { createPaddleClient } from './lib/paddle'
-import { readBillingStateForUser } from './lib/paddle-subscriptions'
+import { resolveRequestAuth } from '../lib/auth-guard.js'
+import { getNeonSql } from '../lib/db.js'
+import { resolveLocalUserIdForProtectedRoute } from '../lib/session-user-id.js'
+import { getKvEnv } from './lib/kv.js'
+import { createPaddleClient } from './lib/paddle.js'
+import { readBillingStateForUser } from './lib/paddle-subscriptions.js'
 
 function jsonResponse(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), {

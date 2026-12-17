@@ -1,5 +1,5 @@
-import { isValidUserId } from './api-ids'
-import type { RequestAuth } from './auth-guard'
+import { isValidUserId } from './api-ids.js'
+import type { RequestAuth } from './auth-guard.js'
 
 /** Production cutover: verified Neon Auth required for sync writes and payments. */
 export function isServerAuthCutoverEnabled(): boolean {

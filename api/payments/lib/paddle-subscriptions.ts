@@ -1,7 +1,7 @@
-import { isValidUserId } from '../../lib/api-ids'
-import type { SqlTag } from '../../lib/account-linking'
-import { kvGet, kvSet, type KvEnv } from './kv'
-import type { PaddleEnvName } from './paddle'
+import { isValidUserId } from '../../lib/api-ids.js'
+import type { SqlTag } from '../../lib/account-linking.js'
+import { kvGet, kvSet, type KvEnv } from './kv.js'
+import type { PaddleEnvName } from './paddle.js'
 
 export type BillingSubscriptionStatus =
   | 'active'

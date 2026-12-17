@@ -1,5 +1,5 @@
-import { isValidUserId } from './api-ids'
-import { planLocalIdentityLink } from './account-linking-logic'
+import { isValidUserId } from './api-ids.js'
+import { planLocalIdentityLink } from './account-linking-logic.js'
 
 export type SqlTag = {
   (strings: TemplateStringsArray, ...values: unknown[]): Promise<unknown[]>

@@ -1,6 +1,6 @@
 import { EventName } from '@paddle/paddle-node-sdk'
-import { getNeonSql } from '../lib/db'
-import { getKvEnv } from './lib/kv'
+import { getNeonSql } from '../lib/db.js'
+import { getKvEnv } from './lib/kv.js'
 import {
   clientIpFromRequest,
   createPaddleClient,
@@ -8,7 +8,7 @@ import {
   isPaddleWebhookIp,
   resolvePaddleEnv,
   resolvePaddlePlanInterval,
-} from './lib/paddle'
+} from './lib/paddle.js'
 import {
   extractCustomUserId,
   hasProcessedPaddleEvent,
@@ -17,7 +17,7 @@ import {
   resolveUserIdByPaddleCustomer,
   upsertBillingCustomer,
   upsertBillingSubscription,
-} from './lib/paddle-subscriptions'
+} from './lib/paddle-subscriptions.js'
 
 function jsonResponse(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), {
