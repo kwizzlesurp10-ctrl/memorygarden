@@ -43,6 +43,9 @@ const PlantMemoryModal = lazy(() =>
   import('@/components/PlantMemoryModal').then((m) => ({ default: m.PlantMemoryModal })),
 )
 const MemoryCard = lazy(() => import('@/components/MemoryCard').then((m) => ({ default: m.MemoryCard })))
+const SanctuaryMembershipModal = lazy(() =>
+  import('@/components/SanctuaryMembershipModal').then((m) => ({ default: m.SanctuaryMembershipModal })),
+)
 import { countUnreadActivity, deriveActivityFromMemories } from '@/lib/activity-helpers'
 import { classifyEmotionalTone, generateAIReflection, getPlantStage, getSeason, selectPlantVariety, calculateGrowthMetrics, applyPremiumFertilizer, filterMemories, getActiveFilterCount, computeGardenMood, generateGardenId, generateInviteToken, getDayPeriod, generateHybridTraits, plantStageAfterGrowth, applyManualPlantStage } from '@/lib/garden-helpers'
 import { memoryPrimaryLabel } from '@/lib/memory-display'
@@ -60,6 +63,10 @@ import { skuForFertilizerLevel } from '@/lib/payments/catalog'
 import { applyCosmeticPackToUnlockState } from '@/lib/payments/entitlements'
 import { redirectToCheckout } from '@/lib/payments/client'
 import { resolvePaidCheckoutSession } from '@/lib/payments/apply-return'
+import {
+  fetchSubscriptionSummary,
+  type SubscriptionSummary,
+} from '@/lib/payments/paddle-client'
 const NeonAuthPanel = lazy(() => import('@/components/auth/NeonAuthPanel').then((m) => ({ default: m.NeonAuthPanel })))
 import { isNeonAuthConfigured } from '@/lib/auth/config'
 import { getNeonAuthBearerToken } from '@/lib/auth/session-token'
@@ -201,6 +208,8 @@ function App() {
 
   // Constraint / Unlock system state
   const [isUnlocksOpen, setIsUnlocksOpen] = useState(false)
+  const [isMembershipOpen, setIsMembershipOpen] = useState(false)
+  const [subscriptionSummary, setSubscriptionSummary] = useState<SubscriptionSummary | null>(null)
   const [isCosmeticsEditorOpen, setIsCosmeticsEditorOpen] = useState(false)
   const [cosmeticsEditMemory, setCosmeticsEditMemory] = useState<Memory | null>(null)
   const [isShortcutsPanelOpen, setIsShortcutsPanelOpen] = useState(false)
@@ -1017,6 +1026,20 @@ function App() {
   }, [ensureSignedInForProtectedAction, localUser.id])
 
   useEffect(() => {
+    let cancelled = false
+    void fetchSubscriptionSummary(localUser.id)
+      .then((summary) => {
+        if (!cancelled) setSubscriptionSummary(summary)
+      })
+      .catch(() => {
+        // Subscription API is optional in local/offline sessions.
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [localUser.id, accountEmail])
+
+  useEffect(() => {
     const params = new URLSearchParams(window.location.search)
     const checkoutState = params.get('checkout')
     const sessionId = params.get('session_id')
@@ -1407,7 +1430,7 @@ function App() {
         onComplete={handleCompleteOnboarding}
       />
 
-      <div className="w-full h-screen flex flex-col overflow-hidden">
+      <div className="w-full h-dvh flex flex-col overflow-hidden">
         <AppHeader
           user={user}
           season={season}
@@ -1458,6 +1481,8 @@ function App() {
             })()
           }}
           onOpenUnlocks={() => setIsUnlocksOpen(true)}
+          onOpenMembership={() => setIsMembershipOpen(true)}
+          isSanctuaryMember={subscriptionSummary?.active === true}
           onOpenExport={() => setIsExportModalOpen(true)}
           onOpenBackup={() => setIsBackupModalOpen(true)}
           onOpenPlantStyle={() => setIsStyleCustomizerOpen(true)}
@@ -1908,6 +1933,21 @@ function App() {
           onClose={() => setIsUnlocksOpen(false)}
           unlockState={safePreferences.unlockState}
           onPurchaseStarlightPack={handlePurchaseStarlightPack}
+        />
+
+        <SanctuaryMembershipModal
+          open={isMembershipOpen}
+          onClose={() => setIsMembershipOpen(false)}
+          userId={localUser.id}
+          accountEmail={accountEmail}
+          subscription={subscriptionSummary}
+          onSubscriptionUpdated={(next) => {
+            setSubscriptionSummary(next)
+            if (next.active) {
+              updateUnlockState((state) => applyCosmeticPackToUnlockState(state, 'starlight'))
+            }
+          }}
+          onRequireSignIn={ensureSignedInForProtectedAction}
         />
 
         <PlantCosmeticsEditor

@@ -20,6 +20,7 @@ const STAGE_COUNT = PLANT_STAGES_ORDER.length
 export interface DreamPlantCloseupOverlayProps {
   open: boolean
   onClose: () => void
+  onPlant?: () => void
   genome: HybridGenome
   palette: ScenePalette
   rimStrength: number
@@ -31,6 +32,7 @@ export interface DreamPlantCloseupOverlayProps {
 export function DreamPlantCloseupOverlay({
   open,
   onClose,
+  onPlant,
   genome,
   palette,
   rimStrength,
@@ -258,16 +260,28 @@ export function DreamPlantCloseupOverlay({
           </div>
 
           <div className="pointer-events-auto shrink-0 border-t border-[#f0e7da]/15 bg-[#120e18]/92 px-4 py-3 backdrop-blur-md sm:px-6">
-            <DialogPrimitive.Close asChild>
-              <Button
-                type="button"
-                variant="secondary"
-                className="h-11 w-full border border-[#f0e7da]/35 bg-[#f0e7da]/12 text-[#faf4ec] hover:bg-[#f0e7da]/18 sm:mx-auto sm:block sm:max-w-xs"
-                data-testid="dream-plant-closeup-back"
-              >
-                Back to dream panel
-              </Button>
-            </DialogPrimitive.Close>
+            <div className="mx-auto flex max-w-md flex-col-reverse gap-2 sm:flex-row">
+              <DialogPrimitive.Close asChild>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  className="min-h-11 flex-1 border border-[#f0e7da]/35 bg-[#f0e7da]/12 text-[#faf4ec] hover:bg-[#f0e7da]/18"
+                  data-testid="dream-plant-closeup-back"
+                >
+                  Back to dream panel
+                </Button>
+              </DialogPrimitive.Close>
+              {onPlant ? (
+                <Button
+                  type="button"
+                  className="min-h-11 flex-1 bg-[#ffb877] font-semibold text-[#1c1408] hover:bg-[#ffc98f]"
+                  data-testid="dream-plant-closeup-plant"
+                  onClick={onPlant}
+                >
+                  Plant in garden
+                </Button>
+              ) : null}
+            </div>
           </div>
         </DialogPrimitive.Content>
       </DialogPortal>

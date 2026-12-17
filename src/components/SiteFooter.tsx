@@ -16,13 +16,13 @@ export function SiteFooter({ className, compact }: SiteFooterProps) {
     >
       <nav className="flex flex-wrap items-center gap-x-4 gap-y-2" aria-label="Legal">
         <a href="/privacy" className="hover:text-foreground underline-offset-2 hover:underline">
-          Privacy (draft)
+          Privacy
         </a>
         <a href="/terms" className="hover:text-foreground underline-offset-2 hover:underline">
-          Terms (draft)
+          Terms
         </a>
         <a href="/refunds" className="hover:text-foreground underline-offset-2 hover:underline">
-          Refunds (draft)
+          Refunds
         </a>
         {!compact ? (
           <span className="text-muted-foreground/80">© {new Date().getFullYear()} MemoryGarden</span>

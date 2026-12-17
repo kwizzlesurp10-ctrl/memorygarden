@@ -64,16 +64,14 @@ export function Onboarding({ open, onComplete }: OnboardingProps) {
   const Icon = step.icon
 
   const handleOpenChange = (next: boolean) => {
-    if (!next && currentStep === VIEW_STEP_INDEX) {
+    if (!next) {
       onComplete(landscapeView)
     }
   }
 
   const handleEscapeKeyDown = (event: { preventDefault: () => void }) => {
-    if (currentStep === VIEW_STEP_INDEX) {
-      event.preventDefault()
-      onComplete(landscapeView)
-    }
+    event.preventDefault()
+    onComplete(landscapeView)
   }
 
   return (
@@ -132,15 +130,33 @@ export function Onboarding({ open, onComplete }: OnboardingProps) {
             </div>
 
             <div className="flex gap-3 w-full pt-4">
-              {currentStep > 0 && (
-                <Button variant="outline" onClick={handlePrev} className="flex-1">
+              {currentStep > 0 ? (
+                <Button variant="outline" onClick={handlePrev} className="min-h-11 flex-1">
                   Back
                 </Button>
+              ) : (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  onClick={() => onComplete(landscapeView)}
+                  className="min-h-11 flex-1 text-muted-foreground"
+                >
+                  Skip to garden
+                </Button>
               )}
-              <Button onClick={handleNext} className="flex-1">
+              <Button onClick={handleNext} className="min-h-11 flex-1">
                 {currentStep < steps.length - 1 ? 'Next' : 'Begin Your Garden'}
               </Button>
             </div>
+            {currentStep > 0 && currentStep < steps.length - 1 ? (
+              <button
+                type="button"
+                onClick={() => onComplete(landscapeView)}
+                className="min-h-11 px-3 text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+              >
+                Skip intro
+              </button>
+            ) : null}
           </motion.div>
         </AnimatePresence>
       </DialogContent>

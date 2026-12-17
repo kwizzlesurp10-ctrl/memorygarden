@@ -2,7 +2,9 @@ import { lazy, Suspense, useRef, useState, useEffect, useMemo, useCallback } fro
 import type {
   ArtStyle,
   GardenLandscapeView,
+  GardenMood,
   GardenStarterDecor,
+  HybridGenome,
   Memory,
   Season,
   StorageShedData,
@@ -12,6 +14,7 @@ import type {
 import { DEFAULT_PLANT_ART_STYLE } from '@/lib/garden/plant-art-style'
 import { resolveGardenLandscapeView } from '@/lib/garden/landscape-view'
 import { layoutMemoryPlantsForView } from '@/lib/garden/memory-scene-layout'
+import { placeHybridPlantPosition } from '@/lib/garden/sanctuary-placement'
 import { frameMemoryPlantsForMobile } from '@/lib/garden/garden-mobile-framing'
 import { GardenViewPicker } from '@/components/garden/GardenViewPicker'
 import { WeatherEffects } from './WeatherEffects'
@@ -66,8 +69,8 @@ interface GardenCanvasProps {
   growingMemories?: Set<string>
   memoryBoostTiers?: Map<string, 'standard' | 'premium' | 'legendary'>
   highlightedMemoryIds?: Set<string> | null
-  mood?: import('@/lib/types').GardenMood | null
-  onPlantHybrid?: (genome: import('@/lib/types').HybridGenome, idea: string, position: { x: number; y: number }) => void
+  mood?: GardenMood | null
+  onPlantHybrid?: (genome: HybridGenome, idea: string, position: { x: number; y: number }) => void
   onEnterWalk?: () => void
   landscapeView?: GardenLandscapeView
   onLandscapeViewChange?: (view: GardenLandscapeView) => void
@@ -113,7 +116,7 @@ export function GardenCanvas({
   const [closeupMemoryId, setCloseupMemoryId] = useState<string | null>(null)
   const [shedOpen, setShedOpen] = useState(false)
   const [dockPanelOpen, setDockPanelOpen] = useState(false)
-  const [draggingMemory, setDraggingMemory] = useState<string | null>(null)
+  const [draggingMemory, _setDraggingMemory] = useState<string | null>(null)
   const [shedData, setShedData] = useState<StorageShedData>(() => loadShed(userId))
 
   const skyRef = useRef<SVGGElement>(null)
@@ -198,7 +201,11 @@ export function GardenCanvas({
 
   useEffect(() => {
     if (!playing) return
-    const tick = setInterval(() => setTod(realClockTod()), 70)
+    const syncClock = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
+      setTod(realClockTod())
+    }
+    const tick = setInterval(syncClock, 30_000)
     return () => clearInterval(tick)
   }, [playing])
 
@@ -221,18 +228,24 @@ export function GardenCanvas({
   }, [])
 
   const handlePlantFromShed = useCallback((seed: ShedSeed) => {
+    const existingPositions = [
+      ...memories.map((m) => m.position),
+      ...shedData.planted.map((item) => ({ x: item.x, y: item.y ?? 458 })),
+    ]
+    const pos = placeHybridPlantPosition(existingPositions, resolvedView, `${seed.id}:${seed.g.seed}`)
     const p: PlantedHybrid = {
       g: seed.g,
       seedId: seed.id,
-      x: 240 + Math.random() * 880,
-      y: 456 + Math.random() * 6,
-      sc: 1 + Math.random() * 0.35,
+      x: pos.x,
+      y: pos.y,
+      sc: 0.96 + (seed.g.seed % 30) * 0.01,
     }
     persistShed((d) => ({ ...d, planted: [...d.planted, p] }))
     if (onPlantHybrid) {
-      onPlantHybrid(seed.g, seed.idea, { x: p.x, y: p.y })
+      onPlantHybrid(seed.g, seed.idea, pos)
     }
-  }, [onPlantHybrid, persistShed])
+    toast.success(`${seed.g.name} planted in your garden.`)
+  }, [memories, onPlantHybrid, persistShed, resolvedView, shedData.planted])
 
   const weekly = useMemo(() => getPlantOfWeek(), [])
   const weeklyAlreadySaved = useMemo(
@@ -240,10 +253,23 @@ export function GardenCanvas({
     [shedData.seeds, weekly.isoWeek],
   )
 
-  const handleDreamPlant = useCallback((genome: import('@/lib/types').HybridGenome, idea: string) => {
+  const handleSaveDreamToShed = useCallback((genome: HybridGenome, idea: string) => {
     const seed: ShedSeed = {
       id: `${Date.now()}-${Math.floor(Math.random() * 1e6)}`,
-      idea,
+      idea: idea || genome.name,
+      note: '',
+      when: Date.now(),
+      g: genome,
+      source: 'dream',
+    }
+    persistShed((d) => ({ ...d, seeds: [seed, ...d.seeds].slice(0, 60) }))
+    toast.success(`${genome.name} tucked into your storage shed.`)
+  }, [persistShed])
+
+  const handleDreamPlant = useCallback((genome: HybridGenome, idea: string) => {
+    const seed: ShedSeed = {
+      id: `${Date.now()}-${Math.floor(Math.random() * 1e6)}`,
+      idea: idea || genome.name,
       note: '',
       when: Date.now(),
       g: genome,
@@ -254,7 +280,7 @@ export function GardenCanvas({
   }, [handlePlantFromShed, persistShed])
 
   const handleAddWeeklyToShed = useCallback(
-    (genome: import('@/lib/types').HybridGenome, idea: string, isoWeek: string): boolean => {
+    (genome: HybridGenome, idea: string, isoWeek: string): boolean => {
       if (hasWeeklySeedForWeek(shedData.seeds, isoWeek)) return false
       const potw = getPlantOfWeek()
       const seed: ShedSeed = {
@@ -386,7 +412,7 @@ export function GardenCanvas({
             <button
               type="button"
               onClick={onClearSearch}
-              className="mt-3 inline-flex min-h-8 items-center justify-center rounded-md border border-[#f0e7da]/30 bg-[#f0e7da]/10 px-3 text-xs font-medium hover:bg-[#f0e7da]/18"
+              className="mt-3 inline-flex min-h-11 items-center justify-center rounded-md border border-[#f0e7da]/30 bg-[#f0e7da]/10 px-4 text-xs font-medium hover:bg-[#f0e7da]/18"
             >
               Clear search &amp; filters
             </button>
@@ -415,14 +441,20 @@ export function GardenCanvas({
         rimStrength={RIM_STRENGTH}
         motion={motion}
         candles={shedData.candles}
+        seedCount={shedData.seeds.length}
         onPlant={handleDreamPlant}
+        onSaveDreamToShed={handleSaveDreamToShed}
         onAddWeeklyToShed={handleAddWeeklyToShed}
         weeklyAlreadySaved={weeklyAlreadySaved}
+        onOpenShed={() => setShedOpen(true)}
         onDockPanelOpenChange={setDockPanelOpen}
-        onLightCandle={(c) => persistShed((d) => ({
-          ...d,
-          candles: [...d.candles, { ...c, id: `${Date.now()}-${Math.random()}` }].slice(0, 40),
-        }))}
+        onLightCandle={(c) => {
+          persistShed((d) => ({
+            ...d,
+            candles: [...d.candles, { ...c, id: `${Date.now()}-${Math.random()}` }].slice(0, 40),
+          }))
+          toast.success(c.note ? `Candle lit in memory of ${c.note}.` : 'Memorial candle lit on the water.')
+        }}
         onExtinguishCandle={(id) => persistShed((d) => ({ ...d, candles: d.candles.filter((c) => c.id !== id) }))}
       />
 
@@ -460,13 +492,14 @@ export function GardenCanvas({
 
       {lensOn && (
         <div
-          className="absolute top-16 right-3 z-40 flex items-center gap-2 rounded-lg border border-[#f0e7da]/28 bg-[#0d0913]/88 px-2 py-1 text-xs text-[#faf4ec]"
+          className="absolute top-16 right-3 z-40 flex items-center gap-1 rounded-lg border border-[#f0e7da]/28 bg-[#0d0913]/88 px-1.5 py-1 text-xs text-[#faf4ec]"
           role="group"
           aria-label="Lens zoom"
         >
           <button
             type="button"
             aria-label="Decrease lens zoom"
+            className="flex min-h-11 min-w-11 items-center justify-center rounded-md text-base hover:bg-white/10"
             onClick={() => setLensZoom((z) => stepLensZoom(z, -1))}
           >
             −
@@ -477,6 +510,7 @@ export function GardenCanvas({
           <button
             type="button"
             aria-label="Increase lens zoom"
+            className="flex min-h-11 min-w-11 items-center justify-center rounded-md text-base hover:bg-white/10"
             onClick={() => setLensZoom((z) => stepLensZoom(z, 1))}
           >
             +

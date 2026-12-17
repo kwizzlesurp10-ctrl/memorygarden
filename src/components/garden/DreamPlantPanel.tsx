@@ -21,19 +21,27 @@ interface DreamPlantPanelProps {
   rimStrength: number
   motion: boolean
   onPlant: (genome: HybridGenome, idea: string) => void
+  onSaveToShed?: (genome: HybridGenome, idea: string) => void
   onAddWeeklyToShed?: (genome: HybridGenome, idea: string, isoWeek: string) => boolean
   weeklyAlreadySaved?: boolean
   onClose?: () => void
 }
 
+const DREAM_IDEAS = [
+  "grandmother's teacup",
+  'summer rain on cedar',
+  'midnight porch lantern',
+] as const
+
 const dockInputClass =
-  'h-10 border-[#f0e7da]/28 bg-[#0d0913]/85 text-[#f5efe6] shadow-sm placeholder:text-[#f0e7da]/55 focus-visible:border-[#ffb877]/50 focus-visible:ring-[#ffb877]/35'
+  'h-11 border-[#f0e7da]/28 bg-[#0d0913]/85 text-[#f5efe6] shadow-sm placeholder:text-[#f0e7da]/55 focus-visible:border-[#ffb877]/50 focus-visible:ring-[#ffb877]/35'
 
 export function DreamPlantPanel({
   palette,
   rimStrength,
   motion,
   onPlant,
+  onSaveToShed,
   onAddWeeklyToShed,
   weeklyAlreadySaved = false,
   onClose,
@@ -43,19 +51,22 @@ export function DreamPlantPanel({
   const [genome, setGenome] = useState<HybridGenome | null>(null)
   const [source, setSource] = useState<'ai' | 'local'>('ai')
   const [closeupOpen, setCloseupOpen] = useState(false)
+  const [savedCurrentSeed, setSavedCurrentSeed] = useState<number | null>(null)
   const closeupTriggerRef = useRef<HTMLButtonElement>(null)
 
   const weekly = useMemo(() => getPlantOfWeek(), [])
   const weeklySaved = weeklyAlreadySaved
 
-  const handleDream = async () => {
-    const trimmed = idea.trim()
+  const handleDream = async (overrideIdea?: string) => {
+    const trimmed = (overrideIdea ?? idea).trim()
     if (!trimmed || dreaming) return
+    if (overrideIdea !== undefined) setIdea(overrideIdea)
     setDreaming(true)
     try {
       const result = await dreamPlant(trimmed)
       setGenome(result.genome)
       setSource(result.source)
+      setSavedCurrentSeed(null)
     } finally {
       setDreaming(false)
     }
@@ -121,24 +132,41 @@ export function DreamPlantPanel({
         </Button>
       </div>
 
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-stretch">
-        <Input
-          type="text"
-          value={idea}
-          onChange={(e) => setIdea(e.target.value)}
-          onKeyDown={(e) => e.key === 'Enter' && void handleDream()}
-          placeholder="e.g. my grandmother's typewriter · the smell of rain"
-          className={cn(dockInputClass, 'flex-1')}
-        />
-        <Button
-          type="button"
-          onClick={() => void handleDream()}
-          disabled={dreaming}
-          size="lg"
-          className="h-10 shrink-0 bg-[#ffb877] px-6 text-sm font-semibold text-[#1c1408] shadow-sm hover:bg-[#ffc98f] sm:min-w-[7.5rem]"
-        >
-          {dreaming ? 'Dreaming…' : 'Dream it'}
-        </Button>
+      <div className="space-y-2">
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-stretch">
+          <Input
+            type="text"
+            value={idea}
+            onChange={(e) => setIdea(e.target.value)}
+            onKeyDown={(e) => e.key === 'Enter' && void handleDream()}
+            placeholder="e.g. my grandmother's typewriter · the smell of rain"
+            aria-label="Describe a memory or idea to dream a plant"
+            className={cn(dockInputClass, 'flex-1')}
+          />
+          <Button
+            type="button"
+            onClick={() => void handleDream()}
+            disabled={dreaming || idea.trim().length === 0}
+            size="lg"
+            className="min-h-11 shrink-0 bg-[#ffb877] px-6 text-sm font-semibold text-[#1c1408] shadow-sm hover:bg-[#ffc98f] sm:min-w-[7.5rem]"
+          >
+            {dreaming ? 'Dreaming…' : 'Dream it'}
+          </Button>
+        </div>
+        {!genome && !dreaming ? (
+          <div className="flex flex-wrap items-center gap-1.5" aria-label="Quick plant ideas">
+            {DREAM_IDEAS.map((prompt) => (
+              <button
+                key={prompt}
+                type="button"
+                onClick={() => void handleDream(prompt)}
+                className="rounded-full border border-[#f0e7da]/20 bg-[#0d0913]/65 px-2.5 py-1 text-[11px] text-[#f0e7da]/80 transition-colors hover:border-[#ffb877]/45 hover:text-[#ffddb0]"
+              >
+                {prompt}
+              </button>
+            ))}
+          </div>
+        ) : null}
       </div>
       {genome && (
         <div className="space-y-3 rounded-xl border border-[#f0e7da]/18 bg-[#0d0913]/65 p-4">
@@ -159,7 +187,7 @@ export function DreamPlantPanel({
               ref={closeupTriggerRef}
               type="button"
               variant="secondary"
-              className="h-10 gap-2 border border-[#d4c4ff]/45 bg-[#d4c4ff]/18 text-sm font-medium text-[#f0e8ff] hover:bg-[#d4c4ff]/28"
+              className="min-h-11 gap-2 border border-[#d4c4ff]/45 bg-[#d4c4ff]/18 text-sm font-medium text-[#f0e8ff] hover:bg-[#d4c4ff]/28"
               data-testid="dream-plant-closeup-trigger"
               aria-haspopup="dialog"
               onClick={() => setCloseupOpen(true)}
@@ -167,12 +195,27 @@ export function DreamPlantPanel({
               <Maximize2Icon className="size-4 shrink-0" aria-hidden />
               Close-up
             </Button>
+            {onSaveToShed ? (
+              <Button
+                type="button"
+                variant="outline"
+                disabled={savedCurrentSeed === genome.seed}
+                className="min-h-11 border-[#f0e7da]/30 bg-[#0d0913]/70 text-sm text-[#f0e7da] hover:bg-[#f0e7da]/14 disabled:opacity-50"
+                data-testid="dream-plant-save-shed"
+                onClick={() => {
+                  onSaveToShed(genome, idea.trim() || genome.name)
+                  setSavedCurrentSeed(genome.seed)
+                }}
+              >
+                {savedCurrentSeed === genome.seed ? 'Saved in shed' : 'Save to shed'}
+              </Button>
+            ) : null}
             <Button
               type="button"
               variant="outline"
-              className="h-10 flex-1 border-[#f0e7da]/40 bg-[#f0e7da]/10 text-[#faf4ec] hover:bg-[#f0e7da]/16"
+              className="min-h-11 flex-1 border-[#ffb877]/50 bg-[#ffb877]/18 font-medium text-[#ffecd4] hover:bg-[#ffb877]/28"
               data-testid="dream-plant-store-garden"
-              onClick={() => onPlant(genome, idea.trim())}
+              onClick={() => onPlant(genome, idea.trim() || genome.name)}
             >
               Plant it in the garden
             </Button>
@@ -189,6 +232,10 @@ export function DreamPlantPanel({
             }
             open={closeupOpen}
             onClose={() => setCloseupOpen(false)}
+            onPlant={() => {
+              onPlant(genome, idea.trim() || genome.name)
+              setCloseupOpen(false)
+            }}
             genome={genome}
             palette={palette}
             rimStrength={rimStrength}

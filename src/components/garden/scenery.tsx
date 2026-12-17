@@ -50,24 +50,33 @@ export function candle({
     <path key="drip" d="M -2.8 -5.8 q -0.9 1.4 -0.4 2.8" stroke="#f2e4c8" strokeWidth={0.8} fill="none" strokeLinecap="round" opacity={0.8} />,
   )
   boat.push(
-    <circle
+    <g
       key="halo"
-      cx={0}
-      cy={-10}
-      r={7.5}
-      fill="#ffd88a"
-      opacity={0.28}
-      style={{
-        filter: 'blur(3px)',
-        animation: motion ? `mgPulse ${2.4 + (i % 4) * 0.5}s ease-in-out infinite alternate` : 'none',
-      }}
-    />,
+      style={
+        motion
+          ? {
+              animation: `mgPulse ${2.4 + (i % 4) * 0.5}s ease-in-out infinite alternate`,
+              willChange: 'opacity',
+            }
+          : undefined
+      }
+    >
+      <circle
+        cx={0}
+        cy={-10}
+        r={7.5}
+        fill="#ffd88a"
+        opacity={0.3}
+        style={{ filter: 'blur(3px)' }}
+      />
+    </g>,
   )
   const flStyle: CSSProperties | undefined = motion
     ? {
         animation: `mgFlick ${0.85 + (i % 5) * 0.13}s ease-in-out ${(i % 3) * 0.3}s infinite alternate`,
         transformBox: 'fill-box',
         transformOrigin: '50% 100%',
+        willChange: 'transform',
       }
     : undefined
   boat.push(
@@ -78,7 +87,10 @@ export function candle({
   )
 
   const lapStyle: CSSProperties | undefined = motion
-    ? { animation: `mgLap ${3 + (i % 4) * 0.7}s ease-in-out ${(i % 5) * 0.4}s infinite alternate` }
+    ? {
+        animation: `mgLap ${3 + (i % 4) * 0.7}s ease-in-out ${(i % 5) * 0.4}s infinite alternate`,
+        willChange: 'transform',
+      }
     : undefined
   out.push(
     <g key="boat" style={lapStyle}>

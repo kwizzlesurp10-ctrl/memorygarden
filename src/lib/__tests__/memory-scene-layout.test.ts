@@ -137,4 +137,13 @@ describe('memory-scene-layout', () => {
     const elder = memoryPlantDrawScale('elder', 1.1)
     expect(elder).toBeGreaterThan(sprout)
   })
+
+  it('separates densely stacked non-tree plants for clear sightlines', () => {
+    const flowerA: Memory = { ...treeMemory('f1', 'bloom', 480, 442), plantVariety: 'flower' }
+    const flowerB: Memory = { ...treeMemory('f2', 'bloom', 480, 442), plantVariety: 'wildflower' }
+    const layout = layoutMemoryPlantsForView([flowerA, flowerB], 'pond')
+    const p1 = layout.get('f1')!
+    const p2 = layout.get('f2')!
+    expect(Math.abs(p2.x - p1.x)).toBeGreaterThanOrEqual(23)
+  })
 })

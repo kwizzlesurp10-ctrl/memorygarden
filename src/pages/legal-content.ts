@@ -1,6 +1,3 @@
-export const LEGAL_DRAFT_BANNER =
-  'DRAFT — for Keith / counsel review before relying on this text in production.'
-
 export type LegalPageId = 'privacy' | 'terms' | 'refunds'
 
 export interface LegalSection {
@@ -18,56 +15,44 @@ export interface LegalPageContent {
 }
 
 const sharedIntro =
-  'MemoryGarden is a browser-based memory garden. By default your photos and garden data stay on your device. Optional cloud sync, sign-in, AI features, and paid boosts are described below as implemented in this codebase — not legal advice.'
+  'MemoryGarden (memorygarden.space) is a local-first digital sanctuary for personal memories. By default, your photos, audio notes, and garden data stay on your device. Optional cloud sync, sign-in, Garden AI reflections, and Sanctuary Membership billing are described transparently below.'
 
 export const LEGAL_PAGES: Record<LegalPageId, LegalPageContent> = {
   privacy: {
     id: 'privacy',
     title: 'Privacy Policy',
-    lastUpdated: 'November 18, 2026',
+    lastUpdated: 'December 17, 2026',
     intro: [sharedIntro],
     sections: [
       {
         heading: 'Data on your device',
         paragraphs: [
-          'Memories, photos (stored as files in IndexedDB), audio, reflections, preferences, and an anonymous local profile id live in your browser (localStorage and IndexedDB) unless you export, sync, or share.',
+          'Memories, photos (stored in IndexedDB), audio notes, reflections, preferences, and an anonymous local profile id stay in your browser unless you explicitly export, share, or turn on cloud sync.',
         ],
       },
       {
         heading: 'Optional cloud sync',
         paragraphs: [
-          'If you sign in and enable cloud sync, the app uploads a JSON document to our server (Vercel KV). That document includes memory text, positions, traits, and preferences. Photos and audio are not included in sync payloads.',
-          'Sync is last-write-wins per linked account. A verified Neon Auth session is required to read or write sync data in production.',
+          'If you sign in and enable cloud sync, MemoryGarden stores a per-account JSON document containing memory text, positions, traits, and preferences. Photos and audio recordings remain local on each device.',
         ],
       },
       {
-        heading: 'Optional account (Neon Auth)',
+        heading: 'Billing isolation (Paddle Merchant of Record)',
         paragraphs: [
-          'If enabled, you may create an account with email/password managed by Neon Auth. We store a link between your Neon user id and your browser’s local profile id so purchases and sync can follow you across devices after you link this browser.',
+          'Sanctuary Membership subscriptions are processed by Paddle.com as Merchant of Record. Paddle handles payment cards, invoices, and local sales tax/VAT directly.',
+          'Our server stores only isolated billing metadata (opaque user id, Paddle customer id, subscription id, plan interval, and subscription status) with Row-Level Security — strictly separated from private sanctuary memories.',
         ],
       },
       {
-        heading: 'AI features',
+        heading: 'AI reflections',
         paragraphs: [
-          'When configured, classification and “Garden AI” reflections send text you submit (and short neighbor context for reflections) to an LLM provider via our Edge API (`/api/llm`, typically Anthropic). Images are not sent to the AI in these flows.',
-        ],
-      },
-      {
-        heading: 'Payments',
-        paragraphs: [
-          'Paid fertilizer boosts and cosmetic packs use Stripe Checkout. Stripe processes payment card data; we store entitlement records (SKU, checkout session id, status) keyed to your linked local profile id — not full card numbers.',
-        ],
-      },
-      {
-        heading: 'Community gardens',
-        paragraphs: [
-          'If you join public collaborative gardens, contributor display names and shared memory content may be stored in Neon Postgres when that feature is enabled.',
+          'When you request Garden AI reflections or emotional classification, only the text you submit is sent to the configured AI provider via /api/llm. Photos are never sent in these flows.',
         ],
       },
       {
         heading: 'Contact',
         paragraphs: [
-          'For privacy questions about the production deployment at memorygarden.vercel.app, contact the site operator (Keith) using the support channel listed on the site once counsel approves contact details.',
+          'Operated by Keith S. (kwizzlesurp.com · Sevtech · Dragon&PandaDuo, Minneapolis, MN, USA). For privacy or data requests, email kwizzlesurp10@gmail.com.',
         ],
       },
     ],
@@ -75,55 +60,43 @@ export const LEGAL_PAGES: Record<LegalPageId, LegalPageContent> = {
   terms: {
     id: 'terms',
     title: 'Terms of Service',
-    lastUpdated: 'November 18, 2026',
+    lastUpdated: 'December 17, 2026',
     intro: [
       sharedIntro,
-      'These draft terms govern use of the MemoryGarden web app. If you do not agree, use the free local-only features without signing in or purchasing.',
+      'These terms govern your use of memorygarden.space. Core local garden features remain free with no subscription required.',
     ],
     sections: [
       {
         heading: 'The service',
         paragraphs: [
-          'MemoryGarden lets you plant and tend digital memories in a personal garden. Core use is free. Optional paid items (Premium Fertilizer, Legendary Elixir, Starlight Collection) grant in-app boosts or cosmetics after Stripe confirms payment.',
+          'MemoryGarden lets you plant and tend digital memories in a personal botanical sanctuary. Optional Sanctuary Membership (monthly or yearly) unlocks cross-device cloud sync, seasonal cosmetics, and expanded AI reflections.',
         ],
       },
       {
-        heading: 'Accounts and eligibility',
+        heading: 'Your memories always stay yours',
         paragraphs: [
-          'You must be old enough to form a binding contract in your jurisdiction. Sign-in is required for cloud sync and purchases when Neon Auth is enabled on the deployment you use.',
+          'You retain full ownership of every memory, photo, and reflection you create. Cancelling or pausing a paid membership never locks you out of existing memories or local JSON exports.',
         ],
       },
       {
-        heading: 'Your content',
+        heading: 'Subscriptions & billing',
         paragraphs: [
-          'You retain ownership of memories and media you create. You grant us a limited license to host, process, and sync content only as needed to operate features you turn on (sync, AI, community gardens, sharing links).',
+          'Payments, renewals, taxes, and receipts are handled by Paddle.com as Merchant of Record. Subscriptions renew automatically each billing period until cancelled via the in-app Manage Billing portal (Paddle Customer Portal).',
         ],
       },
       {
         heading: 'Acceptable use',
         bullets: [
-          'Do not attempt to access another user’s sync data or entitlements.',
+          'Do not attempt to access another user’s sync document, billing profile, or entitlements.',
           'Do not abuse AI or community endpoints to generate spam or unlawful content.',
-          'Do not reverse-engineer payment flows to obtain paid items without paying.',
+          'Do not attempt to bypass payment verification or webhook checks.',
         ],
         paragraphs: [],
       },
       {
-        heading: 'Paid features',
-        paragraphs: [
-          'Prices are shown before Stripe Checkout. Entitlements are granted after webhook-verified payment, not merely after redirecting back from Stripe. Garden Boost (standard) remains free.',
-        ],
-      },
-      {
         heading: 'Disclaimers',
         paragraphs: [
-          'The app is provided “as is.” MemoryGarden is not therapy, medical care, or a guaranteed backup service. Maintain your own backups via in-app export when memories matter to you.',
-        ],
-      },
-      {
-        heading: 'Changes',
-        paragraphs: [
-          'We may update these terms. Material changes should be posted on this page with a new “Last updated” date before they apply to new purchases.',
+          'MemoryGarden is provided “as is” and is not medical care, therapy, or a guaranteed archival backup service. Use in-app Export & Backup to keep personal copies of important memories.',
         ],
       },
     ],
@@ -131,34 +104,28 @@ export const LEGAL_PAGES: Record<LegalPageId, LegalPageContent> = {
   refunds: {
     id: 'refunds',
     title: 'Refund Policy',
-    lastUpdated: 'November 18, 2026',
+    lastUpdated: 'December 17, 2026',
     intro: [
-      'One-time digital purchases: Premium Fertilizer ($2.99), Legendary Elixir ($4.99), and Starlight Collection ($3.99). Garden Boost remains free.',
+      'Order processing, invoicing, taxes, and refunds for Sanctuary Membership (monthly or yearly) are handled by Paddle.com as Merchant of Record.',
     ],
     sections: [
       {
-        heading: 'How purchases work',
+        heading: '14-day refund window',
         paragraphs: [
-          'After Stripe confirms payment, a webhook grants an entitlement in our system. Your browser applies the boost or cosmetic pack and marks the entitlement consumed. Refunds remove the server-side entitlement for that checkout session.',
+          'You may request a full refund within 14 days of your initial Sanctuary Membership purchase or renewal if the service did not meet your expectations or you subscribed by mistake.',
+          'To request a refund, email kwizzlesurp10@gmail.com with your Paddle receipt/transaction id, or use the support link in your Paddle receipt email.',
         ],
       },
       {
-        heading: 'Refund requests',
+        heading: 'Cancelling a subscription',
         paragraphs: [
-          'Contact the site operator within 14 days of purchase if a paid item did not apply after successful payment, or if you purchased by mistake before consuming the entitlement.',
-          'Once a boost or pack is consumed in-app, refunds may be declined because the digital benefit was delivered.',
+          'Cancel anytime in two clicks via Menu → Sanctuary Membership → Manage billing. Access to member perks continues through the end of the current paid period, and your local memories and exports remain permanently accessible.',
         ],
       },
       {
-        heading: 'Stripe and chargebacks',
+        heading: 'Taxes & receipts',
         paragraphs: [
-          'Approved refunds are processed through Stripe to your original payment method. Chargebacks are handled under Stripe and card-network rules; we may revoke entitlements tied to refunded charges.',
-        ],
-      },
-      {
-        heading: 'Taxes',
-        paragraphs: [
-          'Displayed prices may not include sales tax or VAT. Stripe Checkout may calculate tax when configured in the live Stripe account — configure tax in Stripe Dashboard before go-live.',
+          'Paddle calculates and remits applicable sales tax or VAT based on your location and sends official receipts directly by email.',
         ],
       },
     ],

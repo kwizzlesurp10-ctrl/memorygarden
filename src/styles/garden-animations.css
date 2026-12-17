@@ -135,3 +135,12 @@
   from { transform: translateY(-1px); }
   to { transform: translateY(1.4px); }
 }
+
+@media (prefers-reduced-motion: reduce) {
+  svg *,
+  [class*="mg-"] {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

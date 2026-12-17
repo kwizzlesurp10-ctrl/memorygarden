@@ -28,6 +28,7 @@ import {
   PersonSimpleWalk,
   UserCircle,
   SignOut,
+  Crown,
   type Icon as PhosphorIcon,
 } from '@phosphor-icons/react'
 import { Badge } from '@/components/ui/badge'
@@ -70,6 +71,8 @@ export interface AppHeaderProps {
   accountEmail?: string | null
   onOpenSignIn?: () => void
   onSignOut?: () => void
+  onOpenMembership?: () => void
+  isSanctuaryMember?: boolean
 }
 
 const VIEW_ITEMS: { value: ViewMode; label: string; title: string; Icon: PhosphorIcon }[] = [
@@ -112,6 +115,8 @@ export function AppHeader(props: AppHeaderProps) {
     accountEmail = null,
     onOpenSignIn,
     onSignOut,
+    onOpenMembership,
+    isSanctuaryMember = false,
   } = props
 
   const showProtocolTest = import.meta.env.DEV
@@ -171,7 +176,7 @@ export function AppHeader(props: AppHeaderProps) {
             <Button
               variant={isActivityPanelOpen ? 'secondary' : 'ghost'}
               size="icon"
-              className="relative h-9 w-9"
+              className="relative h-11 w-11 md:h-9 md:w-9"
               aria-label="Toggle garden activity panel"
               aria-pressed={isActivityPanelOpen}
               onClick={onToggleActivityPanel}
@@ -190,7 +195,7 @@ export function AppHeader(props: AppHeaderProps) {
           )}
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button variant="ghost" size="icon" className="h-9 w-9" aria-label="Open menu">
+              <Button variant="ghost" size="icon" className="h-11 w-11 md:h-9 md:w-9" aria-label="Open menu">
                 <DotsThree size={24} weight="bold" />
               </Button>
             </DropdownMenuTrigger>
@@ -209,6 +214,15 @@ export function AppHeader(props: AppHeaderProps) {
                 </div>
               </DropdownMenuCheckboxItem>
               <DropdownMenuSeparator />
+              {onOpenMembership ? (
+                <DropdownMenuItem onClick={onOpenMembership}>
+                  <Crown size={16} className="mr-2 text-primary" />
+                  <span className="flex-1">Sanctuary Membership</span>
+                  {isSanctuaryMember ? (
+                    <Badge variant="secondary" className="ml-2 text-[10px]">Active</Badge>
+                  ) : null}
+                </DropdownMenuItem>
+              ) : null}
               <DropdownMenuItem onClick={onOpenUnlocks}>
                 <Trophy size={16} className="mr-2" />
                 Garden Collection

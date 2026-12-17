@@ -38,6 +38,7 @@ import { SeededPlantSvg } from '@/components/plants/SeededPlantSvg'
 import { HybridPlantSvg } from '@/components/plants/hybrid-builder'
 import type { SeededVariety } from '@/components/plants/types'
 import { candle, cattail } from './scenery'
+import { clampHybridForView, projectCandlesForView } from '@/lib/garden/sanctuary-placement'
 import { PlantArtStyleDefs } from '@/components/plants/PlantArtStyleDefs'
 import { resolvePlantArtStyle } from '@/lib/garden/plant-art-style'
 export { SCENE_W, SCENE_H, SCENE_HZ } from '@/lib/garden/scene-constants'
@@ -601,26 +602,40 @@ function PlantedHybridsContent({
   rimStrength: rim,
   motion,
   planted,
+  landscapeView,
   artStyle,
 }: {
   palette: ScenePalette
   rimStrength: number
   motion: boolean
   planted: PlantedHybrid[]
+  landscapeView: GardenLandscapeView
   artStyle?: ArtStyle
 }) {
+  const placed = useMemo(
+    () =>
+      planted
+        .map((p, i) => ({
+          p,
+          i,
+          pos: clampHybridForView(p.x, p.y ?? 460, landscapeView),
+        }))
+        .sort((a, b) => a.pos.y - b.pos.y || a.pos.x - b.pos.x),
+    [planted, landscapeView],
+  )
+
   return (
-    <g>
-      {planted.map((p, i) => (
+    <g data-layer="planted-hybrids">
+      {placed.map(({ p, i, pos }) => (
         <HybridPlantSvg
-          key={`hy${i}`}
+          key={`hy${p.seedId ?? i}-${i}`}
           genome={p.g}
           palette={C}
           rimStrength={rim}
           motion={motion}
           stage={7}
-          x={p.x}
-          y={p.y ?? 460}
+          x={pos.x}
+          y={pos.y}
           scale={p.sc}
           swayIndex={i}
           artStyle={artStyle}
@@ -644,7 +659,7 @@ function ReflectLandContent({
       <FarLandContent palette={C} gardenSeed={seed} rimStrength={rim} motion={motion} landscapeView={landscapeView} />
       <MidHillTerrainShapes palette={C} landscapeView={landscapeView} />
       <MidHillPlants palette={C} gardenSeed={seed} rimStrength={rim} motion={motion} />
-      <PlantedHybridsContent palette={C} rimStrength={rim} motion={motion} planted={planted} artStyle={artStyle} />
+      <PlantedHybridsContent palette={C} rimStrength={rim} motion={motion} planted={planted} landscapeView={landscapeView} artStyle={artStyle} />
     </>
   )
 }
@@ -703,7 +718,10 @@ export const GardenMidWaterLayer = forwardRef<SVGGElement, GardenMidWaterLayerPr
     ].sort((a, b) => a.depth - b.depth)
     return sortWorldLayer(items)
   }, [starterDecor, landscapeView, C, rim, motion, seed, shedStyle, onShedClick, artStyle])
-  const sortedCandles = useMemo(() => [...candles].sort((a, b) => a.y - b.y), [candles])
+  const projectedCandles = useMemo(
+    () => projectCandlesForView(candles, landscapeView),
+    [candles, landscapeView],
+  )
   const pondGeom = useMemo(() => getPondGeometry(landscapeView), [landscapeView])
   const waterTopY = pondGeom.bandWater ? pondGeom.waterTopY : LANDSCAPE_HORIZON_Y
   const waterDepth = SCENE_H - waterTopY
@@ -720,7 +738,7 @@ export const GardenMidWaterLayer = forwardRef<SVGGElement, GardenMidWaterLayerPr
       <g transform={`translate(${hillPanX(landscapeView)} 0)`}>
         <MidHillTerrainShapes palette={C} landscapeView={landscapeView} sceneKey={k} />
       </g>
-      <PlantedHybridsContent palette={C} rimStrength={rim} motion={motion} planted={planted} artStyle={artStyle} />
+      <PlantedHybridsContent palette={C} rimStrength={rim} motion={motion} planted={planted} landscapeView={landscapeView} artStyle={artStyle} />
       <g data-layer="world-scenery">{worldLayer}</g>
       {memoryPlants}
       <AtmosphericGroundDetail palette={C} gardenSeed={seed} rimStrength={rim} view={landscapeView} />
@@ -898,12 +916,13 @@ export const GardenMidWaterLayer = forwardRef<SVGGElement, GardenMidWaterLayerPr
         </g>
       ) : null}
 
-      {sortedCandles.length > 0 ? (
-        <g>
-          {sortedCandles.map((cd, i) => (
+      {projectedCandles.length > 0 ? (
+        <g data-layer="remembrance-candles">
+          {projectedCandles.map(({ candle: cd, x, y, scale }, i) => (
             <g
               key={cd.id}
-              transform={`translate(${cd.x} ${cd.y}) scale(${0.65 + ((cd.y - 500) / 150) * 0.6})`}
+              data-candle-id={cd.id}
+              transform={`translate(${x.toFixed(1)} ${y.toFixed(1)}) scale(${scale.toFixed(3)})`}
             >
               {candle({ C, motion, cd, i })}
             </g>

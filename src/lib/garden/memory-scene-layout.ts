@@ -42,7 +42,7 @@ function treeCanopyTopY(baseY: number, drawScale: number, stageIndex: number): n
   return baseY - TREE_CANOPY_HEIGHT * drawScale * treeFacingMultiplier(stageIndex)
 }
 
-function cottageKeepOut(view: GardenLandscapeView): { x0: number; x1: number } | null {
+export function cottageKeepOut(view: GardenLandscapeView): { x0: number; x1: number } | null {
   const shed = projectWorldToScene(WORLD_COTTAGE, view, { objectYaw: WORLD_COTTAGE.yaw, layer: 'near' })
   const half = (shed.facing === 'front' || shed.facing === 'back' ? 54 : 58) * shed.scale * 0.62
   const pad = view === 'pond' ? 54 : 32
@@ -206,10 +206,12 @@ function adjustMemoryTreesInPlace(items: TreeLayoutItem[], view: GardenLandscape
     }
 
     const sorted = [...items].sort((a, b) => a.id.localeCompare(b.id))
+    const byIdMap = new Map(items.map((item) => [item.id, item]))
     for (let i = 0; i < sorted.length; i++) {
       for (let j = i + 1; j < sorted.length; j++) {
-        const a = items.find((t) => t.id === sorted[i].id)!
-        const b = items.find((t) => t.id === sorted[j].id)!
+        const a = byIdMap.get(sorted[i].id)
+        const b = byIdMap.get(sorted[j].id)
+        if (!a || !b) continue
         let overlap = pairOverlap(a, b)
         if (overlap <= 0) continue
 
@@ -229,9 +231,9 @@ function adjustMemoryTreesInPlace(items: TreeLayoutItem[], view: GardenLandscape
 
     const anyOverlap = sorted.some((a, i) =>
       sorted.slice(i + 1).some((b) => {
-        const ta = items.find((t) => t.id === a.id)!
-        const tb = items.find((t) => t.id === b.id)!
-        return pairOverlap(ta, tb) > 0.5
+        const ta = byIdMap.get(a.id)
+        const tb = byIdMap.get(b.id)
+        return Boolean(ta && tb && pairOverlap(ta, tb) > 0.5)
       }),
     )
     if (!anyOverlap && !changed) break
@@ -240,10 +242,12 @@ function adjustMemoryTreesInPlace(items: TreeLayoutItem[], view: GardenLandscape
   for (const t of items) applySceneBounds(t, view)
 
   const byId = [...items].sort((a, b) => a.id.localeCompare(b.id))
+  const finalByIdMap = new Map(items.map((item) => [item.id, item]))
   for (let i = 0; i < byId.length; i++) {
     for (let j = i + 1; j < byId.length; j++) {
-      const ta = items.find((t) => t.id === byId[i].id)!
-      const tb = items.find((t) => t.id === byId[j].id)!
+      const ta = finalByIdMap.get(byId[i].id)
+      const tb = finalByIdMap.get(byId[j].id)
+      if (!ta || !tb) continue
       const left = ta.x <= tb.x ? ta : tb
       const right = ta.x <= tb.x ? tb : ta
       let guard = 0
@@ -270,12 +274,51 @@ function adjustMemoryTreesInPlace(items: TreeLayoutItem[], view: GardenLandscape
   }
 }
 
+interface GroundPlantItem {
+  id: string
+  placement: ResolvedMemoryScenePlacement
+}
+
+/**
+ * Prevents non-tree plants in the same depth band from stacking on top of each other,
+ * maintaining natural breathing room and clear touch/pointer targets.
+ */
+function separateNonTreePlants(items: GroundPlantItem[], view: GardenLandscapeView): void {
+  if (items.length < 2) return
+  const margin = SCENE_MARGIN_X[view]
+  const cottage = cottageKeepOut(view)
+  const maxRight = Math.min(SCENE_W - margin.right, hardCanopyRight(view, cottage))
+  const minLeft = margin.left
+
+  items.sort((a, b) => a.placement.x - b.placement.x || a.id.localeCompare(b.id))
+
+  for (let pass = 0; pass < 8; pass += 1) {
+    let moved = false
+    for (let i = 0; i < items.length; i += 1) {
+      for (let j = i + 1; j < items.length; j += 1) {
+        const a = items[i].placement
+        const b = items[j].placement
+        if (Math.abs(a.y - b.y) > 26) continue
+        const minGap = Math.max(24, (a.plantScale + b.plantScale) * 18)
+        const dx = b.x - a.x
+        if (dx >= minGap) continue
+        const push = (minGap - dx) * 0.52
+        a.x = Math.max(minLeft, a.x - push)
+        b.x = Math.min(maxRight, b.x + push)
+        moved = true
+      }
+    }
+    if (!moved) break
+  }
+}
+
 export function layoutMemoryPlantsForView(
   memories: readonly Memory[],
   view: GardenLandscapeView,
 ): Map<string, ResolvedMemoryScenePlacement> {
   const out = new Map<string, ResolvedMemoryScenePlacement>()
   const trees: TreeLayoutItem[] = []
+  const groundPlants: GroundPlantItem[] = []
 
   for (const memory of memories) {
     const proj = projectMemoryToSceneWorld(memory.position, view)
@@ -299,14 +342,24 @@ export function layoutMemoryPlantsForView(
         halfW: treeFootprintHalfW(sc, stageIndex),
       })
     } else {
-      out.set(memory.id, {
-        x: proj.x,
-        y: proj.y,
-        depth: proj.depth,
-        facing: proj.facing,
-        rimFromLeft: proj.rimFromLeft,
-        plantScale: drawScale,
+      groundPlants.push({
+        id: memory.id,
+        placement: {
+          x: proj.x,
+          y: proj.y,
+          depth: proj.depth,
+          facing: proj.facing,
+          rimFromLeft: proj.rimFromLeft,
+          plantScale: drawScale,
+        },
       })
+    }
+  }
+
+  if (groundPlants.length > 0) {
+    separateNonTreePlants(groundPlants, view)
+    for (const g of groundPlants) {
+      out.set(g.id, g.placement)
     }
   }
 

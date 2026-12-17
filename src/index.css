@@ -233,14 +233,17 @@
   animation: shimmer 2s linear infinite;
 }
 
-.animate-fertilizer-sparkle {
-  animation: fertilizer-sparkle 1.5s ease-out infinite;
-}
-
-.animate-fertilizer-glow {
-  animation: fertilizer-glow 2s ease-in-out infinite;
-}
-
-.animate-shimmer {
-  animation: shimmer 2s linear infinite;
+@media (prefers-reduced-motion: reduce) {
+  .animate-float,
+  .animate-sway,
+  .animate-breathe,
+  .animate-sprout,
+  .legendary-plant,
+  .animate-plant-growth,
+  .animate-growth-pulse,
+  .animate-fertilizer-sparkle,
+  .animate-fertilizer-glow,
+  .animate-shimmer {
+    animation: none !important;
+  }
 }

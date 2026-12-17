@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { LEGAL_DRAFT_BANNER, LEGAL_PAGES, normalizeLegalPath, type LegalPageId } from './legal-content'
+import { LEGAL_PAGES, normalizeLegalPath, type LegalPageId } from './legal-content'
 import { SiteFooter } from '@/components/SiteFooter'
 import { CheckoutLegalLinks } from '@/components/CheckoutLegalLinks'
 
@@ -27,11 +27,13 @@ export function LegalSitePage({ path }: LegalSitePageProps) {
 
   return (
     <LegalPageShell>
-      <p className="text-sm font-medium text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-4 py-3">
-        {LEGAL_DRAFT_BANNER}
-      </p>
-      <header className="mt-8">
-        <p className="text-sm text-muted-foreground">MemoryGarden</p>
+      <nav aria-label="Breadcrumb" className="text-sm text-muted-foreground">
+        <a href="/" className="underline-offset-4 hover:text-foreground hover:underline">
+          ← Back to MemoryGarden
+        </a>
+      </nav>
+      <header className="mt-6">
+        <p className="text-sm text-muted-foreground">MemoryGarden · memorygarden.space</p>
         <h1 className="text-3xl font-semibold tracking-tight mt-1">{page.title}</h1>
         <p className="text-sm text-muted-foreground mt-2">Last updated: {page.lastUpdated}</p>
       </header>
@@ -65,7 +67,7 @@ export function LegalSitePage({ path }: LegalSitePageProps) {
 
 function LegalPageShell({ children }: { children: ReactNode }) {
   return (
-    <div className="min-h-screen bg-background text-foreground">
+    <div className="min-h-dvh bg-background text-foreground">
       <main className="mx-auto max-w-3xl px-6 py-10 pb-16">{children}</main>
     </div>
   )

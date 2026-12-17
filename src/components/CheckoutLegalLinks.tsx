@@ -9,15 +9,15 @@ export function CheckoutLegalLinks({ className }: CheckoutLegalLinksProps) {
     <p className={cn('text-xs text-muted-foreground leading-relaxed', className)}>
       By continuing to checkout you agree to our{' '}
       <a href="/terms" className="underline underline-offset-2 hover:text-foreground">
-        Terms (draft)
+        Terms of Service
       </a>{' '}
       and acknowledge our{' '}
       <a href="/privacy" className="underline underline-offset-2 hover:text-foreground">
-        Privacy policy (draft)
+        Privacy Policy
       </a>
       . Refund details:{' '}
       <a href="/refunds" className="underline underline-offset-2 hover:text-foreground">
-        Refund policy (draft)
+        Refund Policy
       </a>
       .
     </p>
