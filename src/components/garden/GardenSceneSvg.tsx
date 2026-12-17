@@ -329,21 +329,75 @@ export const GardenSkyLayer = forwardRef<SVGGElement, GardenSkyLayerProps>(funct
           <stop offset={0} stopColor={C.hills[1]} stopOpacity={0.4} />
           <stop offset={1} stopColor={C.bank} stopOpacity={0.95} />
         </linearGradient>
+        <radialGradient id={`horizonBloom${k}`} cx="50%" cy="100%" r="65%">
+          <stop offset="0%" stopColor={C.sun ? C.sun.glow : C.glow} stopOpacity={C.sun ? 0.34 : 0.16} />
+          <stop offset="52%" stopColor={C.sky[C.sky.length - 1]} stopOpacity={0.14} />
+          <stop offset="100%" stopColor={C.sky[0]} stopOpacity={0} />
+        </radialGradient>
+        <linearGradient id={`hillFarG${k}`} x1={0} y1={240} x2={0} y2={480} gradientUnits="userSpaceOnUse">
+          <stop offset={0} stopColor={C.sky[C.sky.length - 1]} stopOpacity={0.35} />
+          <stop offset={0.28} stopColor={C.hills[0]} stopOpacity={0.92} />
+          <stop offset={1} stopColor={C.hills[1]} stopOpacity={1} />
+        </linearGradient>
+        <linearGradient id={`hillMidG${k}`} x1={0} y1={300} x2={0} y2={500} gradientUnits="userSpaceOnUse">
+          <stop offset={0} stopColor={C.hills[0]} stopOpacity={0.82} />
+          <stop offset={0.45} stopColor={C.hills[1]} stopOpacity={0.96} />
+          <stop offset={1} stopColor={C.hills[2]} stopOpacity={1} />
+        </linearGradient>
+        <linearGradient id={`hillNearG${k}`} x1={0} y1={350} x2={0} y2={520} gradientUnits="userSpaceOnUse">
+          <stop offset={0} stopColor={C.hills[1]} stopOpacity={0.9} />
+          <stop offset={0.5} stopColor={C.hills[2]} stopOpacity={0.98} />
+          <stop offset={1} stopColor={C.bank} stopOpacity={1} />
+        </linearGradient>
+        <linearGradient id={`sunRayG${k}`} x1={0} y1={0} x2={0} y2={1}>
+          <stop offset={0} stopColor={C.sun?.glow ?? C.glow} stopOpacity={0.28} />
+          <stop offset={0.6} stopColor={C.sun?.glow ?? C.glow} stopOpacity={0.09} />
+          <stop offset={1} stopColor={C.sun?.glow ?? C.glow} stopOpacity={0} />
+        </linearGradient>
+        <linearGradient id={`valleyMistG${k}`} x1={0} y1={0} x2={0} y2={1}>
+          <stop offset={0} stopColor={C.sky[C.sky.length - 1]} stopOpacity={0} />
+          <stop offset={0.45} stopColor={C.glow} stopOpacity={0.22} />
+          <stop offset={1} stopColor={C.sky[C.sky.length - 1]} stopOpacity={0} />
+        </linearGradient>
       </defs>
 
       <rect width={SCENE_W} height={SCENE_HZ + 4} fill={`url(#sky${k})`} />
+      <rect width={SCENE_W} height={SCENE_HZ + 4} fill={`url(#horizonBloom${k})`} />
+
+      {/* Subtle Milky Way atmospheric band on starlit nights */}
+      {(C.starAlpha ?? 0) > 0.25 ? (
+        <ellipse
+          cx={SCENE_W * 0.56}
+          cy={148}
+          rx={520}
+          ry={56}
+          transform="rotate(-14 672 148)"
+          fill={C.glow}
+          opacity={0.075 * (C.starAlpha ?? 0)}
+          style={{ filter: 'blur(26px)' }}
+        />
+      ) : null}
 
       <g opacity={C.starAlpha ?? 1}>
         {rngData.stars.map((s, i) => (
-          <circle
-            key={i}
-            cx={s.cx}
-            cy={s.cy}
-            r={s.r}
-            fill="#ffffff"
-            opacity={s.opacity}
-            style={s.twinkle}
-          />
+          <g key={i}>
+            <circle
+              cx={s.cx}
+              cy={s.cy}
+              r={s.r}
+              fill="#ffffff"
+              opacity={s.opacity}
+              style={s.twinkle}
+            />
+            {i % 13 === 0 && s.r > 1.0 ? (
+              <path
+                d={`M ${s.cx - 4.5} ${s.cy} L ${s.cx + 4.5} ${s.cy} M ${s.cx} ${s.cy - 4.5} L ${s.cx} ${s.cy + 4.5}`}
+                stroke="#ffffff"
+                strokeWidth={0.45}
+                opacity={s.opacity * 0.65}
+              />
+            ) : null}
+          </g>
         ))}
       </g>
 
@@ -352,15 +406,38 @@ export const GardenSkyLayer = forwardRef<SVGGElement, GardenSkyLayerProps>(funct
           const sunPos = projectWorldToSky(WORLD_SUN, landscapeView)
           return (
             <>
+              {/* Volumetric crepuscular sunbeams streaming gently across the garden */}
+              <g opacity={0.55} style={{ filter: 'blur(12px)' }}>
+                <polygon
+                  points={`${sunPos.x - 16},${sunPos.y + 8} ${sunPos.x + 16},${sunPos.y + 8} ${sunPos.x - 210},${SCENE_HZ + 24} ${sunPos.x - 95},${SCENE_HZ + 24}`}
+                  fill={`url(#sunRayG${k})`}
+                />
+                <polygon
+                  points={`${sunPos.x - 12},${sunPos.y + 10} ${sunPos.x + 18},${sunPos.y + 10} ${sunPos.x + 45},${SCENE_HZ + 24} ${sunPos.x - 45},${SCENE_HZ + 24}`}
+                  fill={`url(#sunRayG${k})`}
+                />
+                <polygon
+                  points={`${sunPos.x - 8},${sunPos.y + 8} ${sunPos.x + 22},${sunPos.y + 8} ${sunPos.x + 240},${SCENE_HZ + 24} ${sunPos.x + 125},${SCENE_HZ + 24}`}
+                  fill={`url(#sunRayG${k})`}
+                />
+              </g>
               <circle
                 cx={sunPos.x}
                 cy={sunPos.y}
-                r={C.sun.r * 2.6}
+                r={C.sun.r * 4.2}
                 fill={C.sun.glow}
-                opacity={0.22}
-                style={{ filter: 'blur(18px)' }}
+                opacity={0.14}
+                style={{ filter: 'blur(28px)' }}
               />
-              <circle cx={sunPos.x} cy={sunPos.y} r={C.sun.r} fill={C.sun.disk} opacity={0.95} />
+              <circle
+                cx={sunPos.x}
+                cy={sunPos.y}
+                r={C.sun.r * 2.4}
+                fill={C.sun.glow}
+                opacity={0.28}
+                style={{ filter: 'blur(16px)' }}
+              />
+              <circle cx={sunPos.x} cy={sunPos.y} r={C.sun.r} fill={C.sun.disk} opacity={0.97} />
             </>
           )
         })()
@@ -404,14 +481,18 @@ export const GardenSkyLayer = forwardRef<SVGGElement, GardenSkyLayerProps>(funct
       ) : null}
 
       {[
-        [180, 118, 1],
-        [640, 86, 0.8],
+        [170, 128, 1.15],
+        [590, 92, 0.92],
+        [980, 138, 1.05],
+        [370, 178, 0.72],
       ].map(([cx, cy, sc], i) => (
-        <g key={`cl${i}`} transform={`translate(${cx} ${cy}) scale(${sc})`}>
-          <g style={motion ? { animation: `mgCloud ${34 + i * 12}s ease-in-out infinite alternate` } : undefined}>
-            <ellipse cx={0} cy={0} rx={90} ry={10} fill={C.cloud} opacity={0.1} />
-            <ellipse cx={50} cy={-8} rx={60} ry={8} fill={C.cloud} opacity={0.08} />
-            <ellipse cx={-55} cy={6} rx={48} ry={6} fill={C.cloud} opacity={0.09} />
+        <g key={`cl${i}`} transform={`translate(${cx} ${cy}) scale(${sc})`} style={{ filter: 'blur(4px)' }}>
+          <g style={motion ? { animation: `mgCloud ${36 + i * 11}s ease-in-out infinite alternate` } : undefined}>
+            <ellipse cx={0} cy={4} rx={105} ry={12} fill={C.rim} opacity={0.14} />
+            <ellipse cx={0} cy={-1} rx={96} ry={13} fill={C.cloud} opacity={0.17} />
+            <ellipse cx={48} cy={-9} rx={64} ry={11} fill={C.cloud} opacity={0.14} />
+            <ellipse cx={-54} cy={5} rx={56} ry={9} fill={C.cloud} opacity={0.15} />
+            <ellipse cx={16} cy={-14} rx={42} ry={9} fill={C.glow} opacity={0.1} />
           </g>
         </g>
       ))}
@@ -446,15 +527,16 @@ export interface GardenFarLayerProps {
 
 export interface GardenFarLayerPropsWithView extends GardenFarLayerProps {
   landscapeView: GardenLandscapeView
+  sceneKey?: string
 }
 
 export const GardenFarLayer = forwardRef<SVGGElement, GardenFarLayerPropsWithView>(function GardenFarLayer(
-  { palette: C, landscapeView },
+  { palette: C, landscapeView, sceneKey },
   ref,
 ) {
   return (
     <g ref={ref} data-layer="far">
-      <FarLandContent palette={C} gardenSeed={0} rimStrength={0} motion={false} landscapeView={landscapeView} />
+      <FarLandContent palette={C} gardenSeed={0} rimStrength={0} motion={false} landscapeView={landscapeView} sceneKey={sceneKey} />
     </g>
   )
 })
@@ -466,12 +548,24 @@ interface GardenLandProps {
   motion: boolean
 }
 
-function FarLandContent({ palette: C, landscapeView }: GardenLandProps & { landscapeView: GardenLandscapeView }) {
+function FarLandContent({ palette: C, landscapeView, sceneKey }: GardenLandProps & { landscapeView: GardenLandscapeView; sceneKey?: string }) {
   const pan = hillPanX(landscapeView)
   const shift = hillWorldShift(landscapeView)
+  const d = farHillPathD(shift)
   return (
     <g transform={pan ? `translate(${pan} 0)` : undefined}>
-      <path d={farHillPathD(shift)} fill={C.hills[0]} />
+      <path d={d} fill={sceneKey ? `url(#hillFarG${sceneKey})` : C.hills[0]} />
+      <path d={d} fill="none" stroke={C.rim} strokeWidth={1.1} opacity={0.18} />
+      {sceneKey ? (
+        <rect
+          x={-160}
+          y={LANDSCAPE_HORIZON_Y - 58}
+          width={SCENE_W + 320}
+          height={68}
+          fill={`url(#valleyMistG${sceneKey})`}
+          opacity={0.52}
+        />
+      ) : null}
     </g>
   )
 }
@@ -479,15 +573,21 @@ function FarLandContent({ palette: C, landscapeView }: GardenLandProps & { lands
 function MidHillTerrainShapes({
   palette: C,
   landscapeView,
+  sceneKey,
 }: {
   palette: ScenePalette
   landscapeView: GardenLandscapeView
+  sceneKey?: string
 }) {
   const shift = hillWorldShift(landscapeView)
+  const midD = midHillPathD(shift)
+  const nearD = nearHillPathD(shift)
   return (
     <>
-      <path d={midHillPathD(shift)} fill={C.hills[1]} />
-      <path d={nearHillPathD(shift)} fill={C.hills[2]} />
+      <path d={midD} fill={sceneKey ? `url(#hillMidG${sceneKey})` : C.hills[1]} />
+      <path d={midD} fill="none" stroke={C.rim} strokeWidth={0.9} opacity={0.15} />
+      <path d={nearD} fill={sceneKey ? `url(#hillNearG${sceneKey})` : C.hills[2]} />
+      <path d={nearD} fill="none" stroke={C.rim} strokeWidth={0.75} opacity={0.12} />
     </>
   )
 }
@@ -618,7 +718,7 @@ export const GardenMidWaterLayer = forwardRef<SVGGElement, GardenMidWaterLayerPr
     <g ref={ref} data-layer="mid" data-landscape-view={landscapeView}>
       <SceneGroundPlane palette={C} sceneKey={k} view={landscapeView} />
       <g transform={`translate(${hillPanX(landscapeView)} 0)`}>
-        <MidHillTerrainShapes palette={C} landscapeView={landscapeView} />
+        <MidHillTerrainShapes palette={C} landscapeView={landscapeView} sceneKey={k} />
       </g>
       <PlantedHybridsContent palette={C} rimStrength={rim} motion={motion} planted={planted} artStyle={artStyle} />
       <g data-layer="world-scenery">{worldLayer}</g>
@@ -642,7 +742,7 @@ export const GardenMidWaterLayer = forwardRef<SVGGElement, GardenMidWaterLayerPr
         ))}
 
         {showReflection ? (
-          <g opacity={0.28} filter={`url(#wrb${k})`}>
+          <g opacity={0.36} filter={`url(#wrb${k})`}>
             <g transform={`translate(0 ${waterTopY * 1.92}) scale(1 -0.92)`}>
               <ReflectLandContent
                 palette={C}
@@ -666,33 +766,51 @@ export const GardenMidWaterLayer = forwardRef<SVGGElement, GardenMidWaterLayerPr
         {C.sun ? (
           <g opacity={smallPool ? 0.65 : 1}>
             <rect
-              x={sunSkyX - 12}
+              x={sunSkyX - 18}
               y={reflectY - 18}
-              width={24}
-              height={smallPool ? 48 : Math.min(waterDepth * 0.85, 180)}
+              width={36}
+              height={smallPool ? 48 : Math.min(waterDepth * 0.88, 195)}
               fill={C.sun.glow}
-              opacity={0.09}
-              rx={7}
-              style={{ filter: 'blur(10px)' }}
+              opacity={0.14}
+              rx={10}
+              style={{ filter: 'blur(12px)' }}
             />
             <ellipse
               cx={sunSkyX}
               cy={reflectY + 16}
-              rx={smallPool ? 16 : 28}
-              ry={smallPool ? 22 : Math.min(72, waterDepth * 0.45)}
+              rx={smallPool ? 18 : 34}
+              ry={smallPool ? 22 : Math.min(78, waterDepth * 0.48)}
               fill={C.sun.glow}
-              opacity={0.16}
+              opacity={0.22}
               style={{ filter: 'blur(8px)' }}
             />
             <ellipse
               cx={sunSkyX}
               cy={reflectY}
-              rx={smallPool ? 7 : 9}
-              ry={smallPool ? 14 : Math.min(48, waterDepth * 0.28)}
+              rx={smallPool ? 8 : 11}
+              ry={smallPool ? 14 : Math.min(52, waterDepth * 0.3)}
               fill={C.sun.disk}
-              opacity={0.24}
+              opacity={0.34}
               style={{ filter: 'blur(3px)' }}
             />
+            {/* Shimmering horizontal sunpath glints dancing across pond ripples */}
+            {[0, 1, 2, 3, 4, 5].map((gi) => {
+              const gy = waterTopY + 14 + gi * (smallPool ? 8 : 22)
+              const gw = Math.max(8, (smallPool ? 18 : 44) - gi * 4)
+              return (
+                <line
+                  key={`sg-${gi}`}
+                  x1={sunSkyX - gw}
+                  y1={gy}
+                  x2={sunSkyX + gw}
+                  y2={gy}
+                  stroke={C.sun?.disk ?? C.glow}
+                  strokeWidth={1.6 - gi * 0.14}
+                  strokeLinecap="round"
+                  opacity={0.42 - gi * 0.05}
+                />
+              )
+            })}
           </g>
         ) : null}
 
@@ -999,6 +1117,7 @@ export function GardenSceneSvg({
         rimStrength={rimStrength}
         motion={motion}
         landscapeView={resolvedView}
+        sceneKey={sceneKey}
       />
       <GardenMidWaterLayer
         ref={layerRefs?.mid}

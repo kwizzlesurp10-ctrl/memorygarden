@@ -82,6 +82,7 @@ export function OpenWorldGarden({
   const engineRef = useRef<OpenWorldEngine | null>(null)
   const lookPointer = useRef<number | null>(null)
   const lastLook = useRef({ x: 0, y: 0 })
+  const pointerDragged = useRef(false)
   const memoriesRef = useRef(memories)
   const onWaterMemoryRef = useRef(onWaterMemory)
 
@@ -90,6 +91,8 @@ export function OpenWorldGarden({
   const [nearby, setNearby] = useState<WorldPlant | null>(null)
   const [locked, setLocked] = useState(false)
   const [failed, setFailed] = useState(false)
+  const [todOverride, setTodOverride] = useState<number | null>(null)
+  const [guidedStroll, setGuidedStroll] = useState(false)
   const [coarse, setCoarse] = useState(() =>
     typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches,
   )
@@ -392,12 +395,36 @@ export function OpenWorldGarden({
   }, [plantArtStyle])
 
   useEffect(() => {
-    const id = window.setInterval(() => {
-      engineRef.current?.setPalette(todPalette(walkCaptureTod() ?? realClockTod(), season))
-    }, 4000)
-    engineRef.current?.setPalette(todPalette(walkCaptureTod() ?? realClockTod(), season))
+    const syncPalette = () => {
+      const hour = todOverride ?? walkCaptureTod() ?? realClockTod()
+      engineRef.current?.setPalette(todPalette(hour, season))
+    }
+    syncPalette()
+    if (todOverride !== null) return
+    const id = window.setInterval(syncPalette, 4000)
     return () => window.clearInterval(id)
-  }, [season])
+  }, [season, todOverride])
+
+  const handleToggleGuidedStroll = useCallback(() => {
+    setGuidedStroll((prev) => {
+      const next = !prev
+      engineRef.current?.setGuidedStroll(next)
+      return next
+    })
+  }, [])
+
+  const handleCapturePostcard = useCallback(() => {
+    const dataUrl = engineRef.current?.capturePostcardDataUrl()
+    if (!dataUrl) {
+      toast.error('Could not capture garden postcard right now.')
+      return
+    }
+    const link = document.createElement('a')
+    link.href = dataUrl
+    link.download = `memorygarden-vista-${Date.now()}.png`
+    link.click()
+    toast.success('Garden postcard saved!')
+  }, [])
 
   useEffect(() => {
     const mq = window.matchMedia('(pointer: coarse)')
@@ -485,15 +512,13 @@ export function OpenWorldGarden({
     >
       <canvas
         ref={canvasRef}
-        className="block h-full w-full touch-none"
+        className="block h-full w-full touch-none cursor-grab active:cursor-grabbing"
         tabIndex={0}
-        onClick={() => {
-          if (!coarse) engineRef.current?.requestLock()
-        }}
         onPointerDown={(e) => {
-          if (!coarse) return
           if ((e.target as HTMLElement).closest('[data-testid="open-world-joystick"]')) return
+          if (e.button !== 0 && !coarse) return
           lookPointer.current = e.pointerId
+          pointerDragged.current = false
           lastLook.current = { x: e.clientX, y: e.clientY }
           e.currentTarget.setPointerCapture(e.pointerId)
         }}
@@ -501,11 +526,23 @@ export function OpenWorldGarden({
           if (lookPointer.current !== e.pointerId) return
           const dx = e.clientX - lastLook.current.x
           const dy = e.clientY - lastLook.current.y
+          if (Math.hypot(dx, dy) > 2) pointerDragged.current = true
           lastLook.current = { x: e.clientX, y: e.clientY }
           engineRef.current?.addLook(dx, dy)
         }}
-        onPointerUp={() => {
+        onPointerUp={(e) => {
+          if (lookPointer.current === e.pointerId) {
+            lookPointer.current = null
+            if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+              e.currentTarget.releasePointerCapture(e.pointerId)
+            }
+          }
+        }}
+        onPointerCancel={() => {
           lookPointer.current = null
+        }}
+        onDoubleClick={() => {
+          if (!coarse) engineRef.current?.requestLock()
         }}
       />
       <OpenWorldHud
@@ -532,6 +569,11 @@ export function OpenWorldGarden({
         onOpenGift={handleOpenGift}
         captureMode={captureMode}
         hidePointerHint={hidePointerHint || captureMode}
+        todOverride={todOverride}
+        onTodChange={setTodOverride}
+        guidedStroll={guidedStroll}
+        onToggleGuidedStroll={handleToggleGuidedStroll}
+        onCapturePostcard={handleCapturePostcard}
       />
     </div>
   )

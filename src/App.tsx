@@ -1476,20 +1476,24 @@ function App() {
           activityCount={unreadActivityCount}
         />
 
-        {/* Feature 1: Search/Filter bar */}
-        <SearchFilterBar
-          searchQuery={searchQuery}
-          onSearchChange={setSearchQuery}
-          filters={filters}
-          onFiltersChange={setFilters}
-          activeFilterCount={activeFilterCount}
-          availableLocations={availableLocations}
-        />
+        {/* Feature 1: Search/Filter bar (hidden during immersive 3D walkthrough) */}
+        {viewMode !== 'walk' ? (
+          <SearchFilterBar
+            searchQuery={searchQuery}
+            onSearchChange={setSearchQuery}
+            filters={filters}
+            onFiltersChange={setFilters}
+            activeFilterCount={activeFilterCount}
+            availableLocations={availableLocations}
+          />
+        ) : null}
 
         <AppBottomNav viewMode={viewMode} onViewModeChange={handleViewModeChange} />
-        <div className="hidden md:block fixed bottom-3 left-4 z-10 max-w-md">
-          <SiteFooter compact />
-        </div>
+        {viewMode !== 'walk' ? (
+          <div className="hidden md:block fixed bottom-2.5 left-1/2 -translate-x-1/2 z-10 max-w-md opacity-70 hover:opacity-100 transition-opacity">
+            <SiteFooter compact className="border-t-0" />
+          </div>
+        ) : null}
 
         <main className="relative flex-1 outline-none pb-[calc(3.75rem+env(safe-area-inset-bottom))] md:pb-0" tabIndex={-1}>
           <AnimatePresence>

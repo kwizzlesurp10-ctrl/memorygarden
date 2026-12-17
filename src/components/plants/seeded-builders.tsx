@@ -692,6 +692,14 @@ export function getSwayStyle(seedN: number, motion: boolean, big = false): CSSPr
   }
 }
 
+function resolveBuilderKey(variety: string): HybridBaseVariety {
+  if (variety in BUILDERS) return variety as HybridBaseVariety
+  if (variety === 'ancient_oak' || variety === 'bush') return 'tree'
+  if (variety === 'starlight_succulent') return 'succulent'
+  if (variety === 'fern') return 'vine'
+  return 'flower'
+}
+
 export function buildSeededPlant(variety: SeededVariety, ctx: SeededPlantContext): ReactNode[]
 export function buildSeededPlant(
   variety: HybridBaseVariety,
@@ -709,12 +717,13 @@ export function buildSeededPlant(
   rim?: number,
   motion?: boolean,
 ): ReactNode[] {
+  const key = resolveBuilderKey(variety)
   if (typeof ctxOrS === 'object') {
     const ctx = ctxOrS
-    const base = BUILDERS[variety](ctx.stageIndex, ctx.rng, ctx.palette, ctx.rimStrength, ctx.motion)
+    const base = BUILDERS[key](ctx.stageIndex, ctx.rng, ctx.palette, ctx.rimStrength, ctx.motion)
     const facing = ctx.facing ?? 'front'
     return applyPlantFacing(
-      variety,
+      key,
       facing,
       base,
       ctx.palette,
@@ -724,5 +733,5 @@ export function buildSeededPlant(
       ctx.geneticsSeed,
     )
   }
-  return BUILDERS[variety](ctxOrS, r!, C!, rim!, motion!)
+  return BUILDERS[key](ctxOrS, r!, C!, rim!, motion!)
 }

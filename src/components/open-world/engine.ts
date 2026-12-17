@@ -1,4 +1,8 @@
 import * as THREE from 'three'
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js'
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js'
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js'
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js'
 import type { ArtStyle, Memory } from '@/lib/types'
 import { resolvePlantArtStyle } from '@/lib/garden/plant-art-style'
 import { isWalkCaptureSession, type WalkCapturePose } from '@/lib/open-world/walk-capture-bridge'
@@ -22,6 +26,7 @@ import { buildTerrain, type TerrainHandle, watercolorSkyTexture } from './terrai
 import { WALK_SYNTHETIC_POND } from '@/lib/open-world/walk-pond-capture'
 import type { Cc0ModelId } from '@/lib/open-world/cc0-catalog'
 import { Cc0SceneryLayer, defaultCc0GardenSeed } from './cc0-scenery'
+import { GardenAtmosphereLayer, getSoftHaloTexture, guidedStrollPose } from './atmosphere'
 import { playWaterSfx } from '@/lib/water-sound'
 import {
   computeGardenSceneryCloseupPose,
@@ -89,6 +94,11 @@ export class OpenWorldEngine {
   private resizeObserver: ResizeObserver | null = null
 
   private cc0Scenery: Cc0SceneryLayer | null = null
+  private atmosphere: GardenAtmosphereLayer | null = null
+  private composer: EffectComposer | null = null
+  private bloomPass: UnrealBloomPass | null = null
+  private guidedStroll = false
+  private guidedStrollSec = 0
   private skyBackdropTex: THREE.CanvasTexture | null = null
   private captureBackdrop = false
   private soloCapturePlantId: string | null = null
@@ -133,6 +143,7 @@ export class OpenWorldEngine {
     }
 
     const renderer = this.renderer
+    const richWatercolor = this.plantArtStyle !== 'pixel-art' && !isWalkCaptureSession()
     renderer.setPixelRatio(
       this.plantArtStyle === 'pixel-art' ? 1 : Math.min(window.devicePixelRatio || 1, 2),
     )
@@ -140,21 +151,35 @@ export class OpenWorldEngine {
     renderer.shadowMap.enabled = !opts.reducedMotion
     renderer.shadowMap.type = THREE.PCFSoftShadowMap
     renderer.outputColorSpace = THREE.SRGBColorSpace
+    if (richWatercolor) {
+      renderer.toneMapping = THREE.ACESFilmicToneMapping
+      renderer.toneMappingExposure = 1.08
+    }
 
-    this.scene.fog = new THREE.Fog(palette.sky[2] ?? '#20123a', 18, 78)
+    this.scene.fog = new THREE.Fog(
+      palette.sky[palette.sky.length - 1] ?? palette.sky[2] ?? '#20123a',
+      24,
+      94,
+    )
     this.sun.castShadow = !opts.reducedMotion
-    this.sun.shadow.mapSize.set(1024, 1024)
+    this.sun.shadow.mapSize.set(richWatercolor ? 2048 : 1024, richWatercolor ? 2048 : 1024)
+    this.sun.shadow.bias = -0.0005
+    this.sun.shadow.normalBias = 0.025
     this.sun.shadow.camera.near = 1
-    this.sun.shadow.camera.far = 90
-    this.sun.shadow.camera.left = -40
-    this.sun.shadow.camera.right = 40
-    this.sun.shadow.camera.top = 40
-    this.sun.shadow.camera.bottom = -40
+    this.sun.shadow.camera.far = 96
+    this.sun.shadow.camera.left = -42
+    this.sun.shadow.camera.right = 42
+    this.sun.shadow.camera.top = 42
+    this.sun.shadow.camera.bottom = -42
     this.rim.castShadow = false
     this.scene.add(this.hemi, this.sun, this.fill, this.rim, this.plantsRoot)
 
     this.rebuildTerrain()
     this.rebuildPlants()
+    if (richWatercolor) {
+      this.atmosphere = new GardenAtmosphereLayer(this.scene, this.world, this.palette, opts.reducedMotion)
+      this.initPostProcessing()
+    }
     const skipCc0 =
       typeof window !== 'undefined' &&
       (isWalkCaptureSession() ||
@@ -176,7 +201,9 @@ export class OpenWorldEngine {
     }
     this.applyLighting()
     this.applyRendererExposure()
-    this.spawnFireflies()
+    if (!richWatercolor) {
+      this.spawnFireflies()
+    }
     this.applyCamera()
     this.resize()
 
@@ -253,14 +280,113 @@ export class OpenWorldEngine {
     this.growing = ids
   }
 
+  setGuidedStroll(active: boolean): void {
+    this.guidedStroll = active
+    if (active) {
+      this.exitLock()
+    }
+  }
+
+  isGuidedStroll(): boolean {
+    return this.guidedStroll
+  }
+
+  capturePostcardDataUrl(): string | null {
+    const renderer = this.renderer
+    if (!renderer) return null
+    this.renderFrame()
+    try {
+      return this.canvas.toDataURL('image/png')
+    } catch {
+      return null
+    }
+  }
+
+  private initPostProcessing(): void {
+    if (!this.renderer || this.composer) return
+    try {
+      const parent = this.canvas.parentElement
+      const w = Math.max(1, parent?.clientWidth ?? this.canvas.clientWidth ?? 1280)
+      const h = Math.max(1, parent?.clientHeight ?? this.canvas.clientHeight ?? 720)
+      const composer = new EffectComposer(this.renderer)
+      const renderPass = new RenderPass(this.scene, this.camera)
+      const bloomPass = new UnrealBloomPass(new THREE.Vector2(w, h), 0.36, 0.62, 0.72)
+      const outputPass = new OutputPass()
+      composer.addPass(renderPass)
+      composer.addPass(bloomPass)
+      composer.addPass(outputPass)
+      composer.setSize(w, h)
+      this.composer = composer
+      this.bloomPass = bloomPass
+      this.updateBloomForPalette()
+    } catch {
+      this.composer = null
+      this.bloomPass = null
+    }
+  }
+
+  private disposePostProcessing(): void {
+    if (this.composer) {
+      this.composer.dispose()
+      this.composer = null
+    }
+    this.bloomPass = null
+  }
+
+  private updateBloomForPalette(): void {
+    if (!this.bloomPass) return
+    const star = this.palette.starAlpha ?? 0
+    if (star >= 0.58) {
+      this.bloomPass.threshold = 0.66
+      this.bloomPass.strength = 0.46
+      this.bloomPass.radius = 0.68
+    } else if (star > 0.18) {
+      this.bloomPass.threshold = 0.78
+      this.bloomPass.strength = 0.34
+      this.bloomPass.radius = 0.6
+    } else {
+      this.bloomPass.threshold = 0.94
+      this.bloomPass.strength = 0.16
+      this.bloomPass.radius = 0.46
+    }
+  }
+
+  private renderFrame(): void {
+    const renderer = this.renderer
+    if (!renderer) return
+    if (this.composer && this.plantArtStyle !== 'pixel-art' && !isWalkCaptureSession()) {
+      this.composer.render()
+    } else {
+      renderer.render(this.scene, this.camera)
+    }
+  }
+
   setPlantArtStyle(style: ArtStyle | undefined): void {
     const next = resolvePlantArtStyle(style)
     if (next === this.plantArtStyle) return
     this.plantArtStyle = next
     this.applyLighting()
-    if (next === 'pixel-art' && this.cc0Scenery) {
-      this.cc0Scenery.dispose()
-      this.cc0Scenery = null
+    if (next === 'pixel-art') {
+      if (this.cc0Scenery) {
+        this.cc0Scenery.dispose()
+        this.cc0Scenery = null
+      }
+      if (this.atmosphere) {
+        this.atmosphere.dispose()
+        this.atmosphere = null
+      }
+      this.disposePostProcessing()
+      if (this.renderer) {
+        this.renderer.toneMapping = THREE.NoToneMapping
+      }
+    } else if (!isWalkCaptureSession()) {
+      if (this.renderer) {
+        this.renderer.toneMapping = THREE.ACESFilmicToneMapping
+      }
+      if (!this.atmosphere) {
+        this.atmosphere = new GardenAtmosphereLayer(this.scene, this.world, this.palette, this.reducedMotion)
+      }
+      this.initPostProcessing()
     }
     this.rebuildTerrain()
     this.rebuildPlants()
@@ -273,11 +399,24 @@ export class OpenWorldEngine {
       applyVoxelPlantNightTint(this.terrain.root, palette)
     }
     this.cc0Scenery?.setPalette(palette)
+    this.atmosphere?.setPalette(palette)
     this.applyLighting()
+    this.updateBloomForPalette()
     const star = palette.starAlpha ?? 0
     const pixelDusk = this.plantArtStyle === 'pixel-art' && star > 0.18 && star < 0.72
     const watercolorDusk = this.plantArtStyle === 'watercolor' && star > 0.18 && star < 0.72
-    if (pixelDusk) {
+    const richWatercolor = this.plantArtStyle !== 'pixel-art' && !isWalkCaptureSession()
+    if (richWatercolor) {
+      const horizonCol = new THREE.Color(palette.sky[palette.sky.length - 1] ?? palette.sky[2] ?? '#20123a')
+      const midSky = new THREE.Color(palette.sky[2] ?? palette.sky[1] ?? '#20123a')
+      const fogCol = horizonCol.clone().lerp(midSky, star > 0.45 ? 0.62 : star > 0.18 ? 0.42 : 0.48)
+      this.renderer?.setClearColor(fogCol, 1)
+      if (this.scene.fog instanceof THREE.Fog) {
+        this.scene.fog.color.copy(fogCol)
+        this.scene.fog.near = star > 0.45 ? 30 : star > 0.18 ? 36 : 42
+        this.scene.fog.far = star > 0.45 ? 120 : star > 0.18 ? 132 : 145
+      }
+    } else if (pixelDusk) {
       const tw = Math.min(1, (star - 0.18) / 0.5)
       const horizonAmber = new THREE.Color('#ffb86b')
       const skyViolet = new THREE.Color(palette.sky[3] ?? palette.sky[2] ?? '#9a78c8')
@@ -317,7 +456,7 @@ export class OpenWorldEngine {
       }
     }
     if (this.captureBackdrop) this.applyCaptureFog()
-    this.applyWatercolorSkyBackdrop(watercolorDusk, palette)
+    this.applyWatercolorSkyBackdrop(watercolorDusk && !richWatercolor, palette)
     this.applyRendererExposure()
     this.rebuildPlants()
   }
@@ -1441,7 +1580,7 @@ export class OpenWorldEngine {
     const renderer = this.renderer
     if (!renderer) return
     this.applyCamera()
-    renderer.render(this.scene, this.camera)
+    this.renderFrame()
   }
 
   dispose(): void {
@@ -1459,6 +1598,9 @@ export class OpenWorldEngine {
       this.skyBackdropTex = null
     }
     this.terrain?.dispose()
+    this.atmosphere?.dispose()
+    this.atmosphere = null
+    this.disposePostProcessing()
     this.cc0Scenery?.dispose()
     this.cc0Scenery = null
     for (const arc of this.wateringArcs) {
@@ -1482,24 +1624,45 @@ export class OpenWorldEngine {
     if (!this.paused) {
       const keys = motionFromKeys(this.keys)
       const motion = mergeMotion(keys, this.stick)
-      this.player = stepPlayer(
-        this.player,
-        {
-          forward: motion.forward,
-          strafe: motion.strafe,
-          yawDelta: this.yawAcc,
-          pitchDelta: this.pitchAcc,
-          turn: motion.turn,
-          sprint: motion.sprint,
-        },
-        dt,
-        this.world,
-        this.reducedMotion,
-      )
-      if (this.plantArtStyle === 'pixel-art') {
-        this.player.y = walkCaptureGroundY(this.player.x, this.player.z) + EYE_HEIGHT
+      const userMoved =
+        Math.abs(motion.forward) > 0.05 ||
+        Math.abs(motion.strafe) > 0.05 ||
+        Math.abs(motion.turn) > 0.05
+      if (this.guidedStroll && userMoved) {
+        this.guidedStroll = false
+      }
+      if (this.guidedStroll && !this.reducedMotion) {
+        this.guidedStrollSec += dt
+        const pose = guidedStrollPose(this.guidedStrollSec, this.world)
+        this.player = {
+          ...this.player,
+          x: pose.x,
+          y: pose.y,
+          z: pose.z,
+          yaw: pose.yaw,
+          pitch: pose.pitch,
+          bob: 0,
+        }
       } else {
-        this.player.y = EYE_HEIGHT
+        this.player = stepPlayer(
+          this.player,
+          {
+            forward: motion.forward,
+            strafe: motion.strafe,
+            yawDelta: this.yawAcc,
+            pitchDelta: this.pitchAcc,
+            turn: motion.turn,
+            sprint: motion.sprint,
+          },
+          dt,
+          this.world,
+          this.reducedMotion,
+        )
+        if (this.plantArtStyle === 'pixel-art') {
+          this.player.y = walkCaptureGroundY(this.player.x, this.player.z) + EYE_HEIGHT
+        } else {
+          this.player.y = EYE_HEIGHT
+        }
       }
       this.yawAcc = 0
       this.pitchAcc = 0
@@ -1507,6 +1670,7 @@ export class OpenWorldEngine {
       this.pulseGrowing(time)
       this.swayPlants(time)
       this.terrain?.tick?.(time, dt)
+      this.atmosphere?.tick(time, dt)
       this.updateWateringArcs(time)
       this.driftFireflies(dt)
       const near = findNearestPlant(this.player.x, this.player.z, this.world.plants)
@@ -1531,7 +1695,7 @@ export class OpenWorldEngine {
         this.hooks.onPlayer(this.player, this.isLocked())
       }
     }
-    renderer.render(this.scene, this.camera)
+    this.renderFrame()
     this.framesRendered++
   }
 
@@ -1562,6 +1726,12 @@ export class OpenWorldEngine {
     this.camera.aspect = w / h
     this.camera.updateProjectionMatrix()
     renderer.setSize(w, h, false)
+    if (this.composer) {
+      this.composer.setSize(w, h)
+    }
+    if (this.bloomPass) {
+      this.bloomPass.resolution.set(w, h)
+    }
   }
 
   private rebuildTerrain(): void {
@@ -1672,11 +1842,13 @@ export class OpenWorldEngine {
     const geo = new THREE.BufferGeometry()
     geo.setAttribute('position', new THREE.BufferAttribute(positions, 3))
     const mat = new THREE.PointsMaterial({
-      color: '#6ee7b7',
-      size: 0.14,
+      color: '#7dd3fc',
+      map: getSoftHaloTexture(),
+      size: 0.24,
       transparent: true,
-      opacity: 0.9,
+      opacity: 0.92,
       depthWrite: false,
+      blending: THREE.AdditiveBlending,
     })
     const points = new THREE.Points(geo, mat)
     this.scene.add(points)

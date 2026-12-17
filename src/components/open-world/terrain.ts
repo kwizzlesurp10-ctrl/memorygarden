@@ -18,6 +18,27 @@ import {
   voxelRockCluster,
 } from './minecraft-visual'
 import { GARDEN_AMBIENT_FENCE, GARDEN_AMBIENT_STUMP } from '@/lib/open-world/garden-scenery-capture'
+import {
+  createAtmosphericSkyMaterial,
+  createAuroraShaderMaterial,
+  createReflectiveWaterMaterial,
+  createSoftGlowParticleMaterial,
+  createStarfield,
+  createStarlightBasinMaterial,
+  updateAtmosphericSkyUniforms,
+  updateReflectiveWaterUniforms,
+} from './shaders'
+import { createGlowHaloSprite } from './atmosphere'
+import {
+  buildCozyGardenShed,
+  buildGrandfatherSakura,
+  buildHorizonMountainRings,
+  buildMeadowGrassAndWildflowers,
+  buildOrnatePergola,
+  buildPondEcosystem,
+  buildSanctuaryArchway,
+  type MeadowHandle,
+} from './landmarks'
 
 export interface TerrainHandle {
   root: THREE.Group
@@ -60,48 +81,55 @@ function twilightSceneryMat(
 
 function grassTexture(palette: ScenePalette): THREE.CanvasTexture {
   const c = document.createElement('canvas')
-  c.width = 256
-  c.height = 256
+  c.width = 512
+  c.height = 512
   const ctx = c.getContext('2d')
   if (!ctx) return new THREE.CanvasTexture(c)
-  ctx.fillStyle = palette.hills[1] ?? '#2c163c'
-  ctx.fillRect(0, 0, 256, 256)
-  for (let i = 0; i < 2200; i++) {
-    const x = Math.random() * 256
-    const y = Math.random() * 256
-    const band = i % 7
-    ctx.fillStyle =
-      band === 0
-        ? (palette.hills[0] ?? '#4e2749')
-        : band === 1
-          ? (palette.hills[2] ?? palette.silSoft ?? '#3a5a38')
-          : (palette.silSoft ?? '#241536')
-    ctx.globalAlpha = 0.14 + Math.random() * 0.28
-    const h = 2 + Math.random() * (band < 2 ? 5 : 3)
-    ctx.fillRect(x, y, 1 + Math.random() * 2, h)
-  }
-  for (let p = 0; p < 48; p++) {
-    const px = Math.random() * 256
-    const py = Math.random() * 256
-    const pr = 6 + Math.random() * 14
+  const rng = gardenRng(311)
+  const base = palette.hills[1] ?? '#2c163c'
+  const light = palette.hills[0] ?? '#4e2749'
+  const deep = palette.hills[2] ?? palette.silSoft ?? '#241536'
+  const soil = palette.bank ?? light
+
+  ctx.fillStyle = base
+  ctx.fillRect(0, 0, 512, 512)
+
+  // Soft watercolor washes for organic dappled meadow patches
+  for (let p = 0; p < 95; p++) {
+    const px = rng() * 512
+    const py = rng() * 512
+    const pr = 16 + rng() * 44
     const g = ctx.createRadialGradient(px, py, 0, px, py, pr)
-    g.addColorStop(0, palette.hills[0] ?? '#4e2749')
+    g.addColorStop(0, p % 3 === 0 ? light : p % 3 === 1 ? deep : base)
     g.addColorStop(1, 'rgba(0,0,0,0)')
     ctx.fillStyle = g
-    ctx.globalAlpha = 0.22
+    ctx.globalAlpha = 0.24
     ctx.fillRect(px - pr, py - pr, pr * 2, pr * 2)
   }
-  const soil = palette.bank ?? palette.hills[0] ?? '#4e2749'
-  for (let s = 0; s < 140; s++) {
-    ctx.fillStyle = s % 3 === 0 ? soil : (palette.silSoft ?? palette.hills[2] ?? soil)
-    ctx.globalAlpha = 0.07 + Math.random() * 0.11
-    const w = 2 + Math.random() * 4
-    ctx.fillRect(Math.random() * 256, Math.random() * 256, w, w * 0.65)
+
+  // Painterly curved grass strokes
+  for (let i = 0; i < 4200; i++) {
+    const x = rng() * 512
+    const y = rng() * 512
+    const band = i % 7
+    ctx.fillStyle = band === 0 ? light : band <= 2 ? deep : base
+    ctx.globalAlpha = 0.14 + rng() * 0.24
+    const h = 3 + rng() * (band < 2 ? 7 : 4)
+    ctx.fillRect(x, y, 1.2 + rng() * 2.2, h)
   }
+
+  // Subtle moss & earthy flecks
+  for (let s = 0; s < 260; s++) {
+    ctx.fillStyle = s % 3 === 0 ? soil : light
+    ctx.globalAlpha = 0.08 + rng() * 0.12
+    const w = 2.5 + rng() * 5.5
+    ctx.fillRect(rng() * 512, rng() * 512, w, w * 0.65)
+  }
+
   ctx.globalAlpha = 1
   const tex = new THREE.CanvasTexture(c)
   tex.wrapS = tex.wrapT = THREE.RepeatWrapping
-  tex.repeat.set(18, 18)
+  tex.repeat.set(14, 14)
   tex.anisotropy = 4
   tex.needsUpdate = true
   return tex
@@ -363,8 +391,25 @@ export function buildTerrain(
       ? minecraftGrassTexture(palette, planeW, planeD)
       : grassTexture(palette),
   )
-  const groundTint = new THREE.Color(palette.hills[1] ?? '#2c163c')
-  if (!minecraftMode && twilight) {
+  const richWalkGround = !minecraftMode && !isWalkCaptureSession()
+  const computeRichMeadowTint = (pal: ScenePalette): THREE.Color => {
+    const s = pal.starAlpha ?? 0
+    const deepNight = s >= 0.55
+    const tw = s > 0.18 && !deepNight
+    const isWinter = (pal.snowAlpha ?? 0) > 0.35
+    const isAutumn = (pal.leafAlpha ?? 0) > 0.7 && (pal.petalAlpha ?? 0) < 0.2
+    const c = new THREE.Color(isWinter ? '#5d7c8f' : isAutumn ? '#5c5833' : '#2f5d38')
+    if (deepNight) {
+      c.lerp(new THREE.Color('#132c38'), 0.62)
+    } else if (tw) {
+      c.lerp(new THREE.Color('#4a4332'), 0.34)
+    }
+    return c
+  }
+  const groundTint = richWalkGround
+    ? computeRichMeadowTint(palette)
+    : new THREE.Color(palette.hills[1] ?? '#2c163c')
+  if (!richWalkGround && !minecraftMode && twilight) {
     groundTint.lerp(new THREE.Color(palette.hills[0] ?? palette.silSoft), 0.48 + starAlpha * 0.2)
     groundTint.lerp(new THREE.Color(palette.hills[2] ?? palette.hills[1] ?? '#6a5a62'), 0.28)
     groundTint.lerp(new THREE.Color(palette.sky[4] ?? palette.glow ?? '#c8a898'), 0.08 + starAlpha * 0.06)
@@ -433,12 +478,21 @@ export function buildTerrain(
   const pathMat = track(
     minecraftMode && pathTex
       ? new THREE.MeshLambertMaterial({ map: pathTex, color: new THREE.Color('#ffffff') })
-      : new THREE.MeshStandardMaterial({ color: palette.bank, roughness: 1 }),
+      : richWalkGround
+        ? new THREE.MeshStandardMaterial({
+            color: '#6b5e50',
+            roughness: 0.98,
+            transparent: true,
+            opacity: 0.55,
+          })
+        : new THREE.MeshStandardMaterial({ color: palette.bank, roughness: 1 }),
   )
   const steppingStoneMat = track(
     minecraftMode && pathTex
       ? new THREE.MeshLambertMaterial({ map: pathTex, color: new THREE.Color('#ffffff') })
-      : new THREE.MeshStandardMaterial({ color: palette.bank, roughness: 0.85, metalness: 0.05 }),
+      : richWalkGround
+        ? new THREE.MeshStandardMaterial({ color: '#9c8f7e', roughness: 0.88, metalness: 0.04 })
+        : new THREE.MeshStandardMaterial({ color: palette.bank, roughness: 0.85, metalness: 0.05 }),
   )
   const stoneGeo = track(new THREE.CylinderGeometry(0.38, 0.44, 0.04, 8))
 
@@ -468,6 +522,10 @@ export function buildTerrain(
   const skySheen = palette.sky[2] ?? palette.ripple ?? '#a8d8f0'
   const pixelWaterTex = minecraftMode ? track(minecraftWaterBlockTexture(palette)) : null
   const watercolorWaterTex = !minecraftMode ? track(watercolorWaterTexture(palette)) : null
+  const useShaderWater = !minecraftMode && !walkCapture
+  const shaderWaterMat = useShaderWater
+    ? track(createReflectiveWaterMaterial(palette, world.pond, world.pond.radius))
+    : null
   const waterMat = track(
     minecraftMode && pixelWaterTex
       ? new THREE.MeshLambertMaterial({
@@ -490,11 +548,16 @@ export function buildTerrain(
         }),
   )
   const water = new THREE.Mesh(
-    track(new THREE.CircleGeometry(world.pond.radius, minecraftMode ? 48 : 40)),
-    waterMat,
+    track(
+      new THREE.CircleGeometry(
+        useShaderWater ? world.pond.radius * 1.04 : world.pond.radius,
+        minecraftMode ? 48 : useShaderWater ? 64 : 40,
+      ),
+    ),
+    shaderWaterMat ?? waterMat,
   )
   water.rotation.x = -Math.PI / 2
-  water.position.set(world.pond.x, minecraftMode ? 0.085 : 0.05, world.pond.z)
+  water.position.set(world.pond.x, minecraftMode ? 0.085 : 0.056, world.pond.z)
   root.add(water)
 
   const depthMat = track(
@@ -544,6 +607,7 @@ export function buildTerrain(
   )
   foam.rotation.x = -Math.PI / 2
   foam.position.set(world.pond.x, 0.052, world.pond.z)
+  foam.visible = !useShaderWater
   root.add(foam)
 
   const pixelShoreTex = minecraftMode ? track(minecraftPondShoreTexture(palette)) : null
@@ -569,9 +633,12 @@ export function buildTerrain(
     shoreTintMat,
   )
   bank.rotation.x = -Math.PI / 2
-  bank.position.set(world.pond.x, minecraftMode ? 0.091 : 0.04, world.pond.z)
+  bank.position.set(world.pond.x, minecraftMode ? 0.091 : 0.036, world.pond.z)
   bank.receiveShadow = !minecraftMode
   bank.renderOrder = minecraftMode ? 2 : 0
+  if (useShaderWater) {
+    bank.visible = false
+  }
   root.add(bank)
 
   if (!minecraftMode) {
@@ -652,6 +719,12 @@ export function buildTerrain(
     flame.position.y = 0.19
     bGroup.add(flame)
 
+    if (!minecraftMode) {
+      const flameHalo = createGlowHaloSprite(palette.glow ?? '#ffd27d', 0.78, 0.82)
+      flameHalo.position.y = 0.21
+      bGroup.add(flameHalo)
+    }
+
     const ripple = new THREE.Mesh(rippleGeo, rippleRingMat)
     ripple.rotation.x = -Math.PI / 2
     ripple.position.y = 0.005
@@ -664,26 +737,32 @@ export function buildTerrain(
     candleBoats.push({ group: bGroup, baseY: 0.05, phase: idx * 1.4 })
   })
 
-  // ── Floating Water Lily Pads ────────────────────────────────────────────
+  // ── Floating Water Lily Pads & Pond Ecosystem ───────────────────────────
   const lilyPadMat = track(new THREE.MeshStandardMaterial({ color: palette.silSoft, roughness: 0.7 }))
-  const lilyPadGeo = track(new THREE.CircleGeometry(0.36, 16))
-  const lilyOffsets = [
-    { r: world.pond.radius * 0.82, a: 1.1 },
-    { r: world.pond.radius * 0.55, a: 2.8 },
-    { r: world.pond.radius * 0.78, a: 4.2 },
-    { r: world.pond.radius * 0.42, a: 5.6 },
-  ]
-  lilyOffsets.forEach((lOff) => {
-    const pad = new THREE.Mesh(lilyPadGeo, lilyPadMat)
-    pad.rotation.x = -Math.PI / 2
-    pad.position.set(
-      world.pond.x + Math.cos(lOff.a) * lOff.r,
-      0.052,
-      world.pond.z + Math.sin(lOff.a) * lOff.r,
-    )
-    pad.receiveShadow = true
-    root.add(pad)
-  })
+  const pondEco =
+    !minecraftMode && !walkCapture
+      ? buildPondEcosystem(world, palette, root, track)
+      : null
+  if (!pondEco) {
+    const lilyPadGeo = track(new THREE.CircleGeometry(0.36, 16))
+    const lilyOffsets = [
+      { r: world.pond.radius * 0.82, a: 1.1 },
+      { r: world.pond.radius * 0.55, a: 2.8 },
+      { r: world.pond.radius * 0.78, a: 4.2 },
+      { r: world.pond.radius * 0.42, a: 5.6 },
+    ]
+    lilyOffsets.forEach((lOff) => {
+      const pad = new THREE.Mesh(lilyPadGeo, lilyPadMat)
+      pad.rotation.x = -Math.PI / 2
+      pad.position.set(
+        world.pond.x + Math.cos(lOff.a) * lOff.r,
+        0.052,
+        world.pond.z + Math.sin(lOff.a) * lOff.r,
+      )
+      pad.receiveShadow = true
+      root.add(pad)
+    })
+  }
 
   // ── Mossy River Boulders & Garden Rocks (watercolor) ─────────────────────
   const rockMat = track(twilightSceneryMat(palette, palette.bank, twilight, starAlpha, 0.9))
@@ -837,59 +916,62 @@ export function buildTerrain(
   }
 
   const walkCaptureDecor = isWalkCaptureSession()
+  const richWatercolor = !minecraftMode && !walkCaptureDecor
   // ── Wooden Garden Pergola / Trellis Arch near Gate ──────────────────────
   const wood = minecraftMode
     ? track(new THREE.MeshStandardMaterial({ color: '#543825', roughness: 0.82 }))
     : propFenceWood
   const ivyLeafMat = track(new THREE.MeshStandardMaterial({ color: palette.silSoft, roughness: 0.7 }))
-  const archGroup = new THREE.Group()
-  const archW = 3.6
-  const archH = 2.85
-  const archD = 1.2
-  const postThickness = 0.18
+  let pergolaHandle: ReturnType<typeof buildOrnatePergola> | null = null
+  if (richWatercolor) {
+    pergolaHandle = buildOrnatePergola(29.8, wood, rockMat, ivyLeafMat, palette, root, track)
+  } else if (!walkCaptureDecor) {
+    const archGroup = new THREE.Group()
+    const archW = 3.6
+    const archH = 2.85
+    const archD = 1.2
+    const postThickness = 0.18
 
-  // 4 Arch Columns
-  const archPostGeo = track(new THREE.BoxGeometry(postThickness, archH, postThickness))
-  for (const sx of [-1, 1]) {
-    for (const sz of [-1, 1]) {
-      const aPost = new THREE.Mesh(archPostGeo, wood)
-      aPost.position.set((sx * archW) / 2, archH / 2, (sz * archD) / 2)
-      aPost.castShadow = true
-      archGroup.add(aPost)
+    const archPostGeo = track(new THREE.BoxGeometry(postThickness, archH, postThickness))
+    for (const sx of [-1, 1]) {
+      for (const sz of [-1, 1]) {
+        const aPost = new THREE.Mesh(archPostGeo, wood)
+        aPost.position.set((sx * archW) / 2, archH / 2, (sz * archD) / 2)
+        aPost.castShadow = true
+        archGroup.add(aPost)
 
-      // Creeping ivy foliage along arch posts
-      for (let iv = 0; iv < 4; iv++) {
-        const ivyCluster = new THREE.Mesh(track(new THREE.SphereGeometry(0.18, 6, 6)), ivyLeafMat)
-        ivyCluster.position.set(
-          (sx * archW) / 2 + sx * 0.08,
-          0.6 + iv * 0.65,
-          (sz * archD) / 2 + sz * 0.08,
-        )
-        ivyCluster.scale.set(1.2, 0.8, 1)
-        archGroup.add(ivyCluster)
+        for (let iv = 0; iv < 4; iv++) {
+          const ivyCluster = new THREE.Mesh(track(new THREE.SphereGeometry(0.18, 6, 6)), ivyLeafMat)
+          ivyCluster.position.set(
+            (sx * archW) / 2 + sx * 0.08,
+            0.6 + iv * 0.65,
+            (sz * archD) / 2 + sz * 0.08,
+          )
+          ivyCluster.scale.set(1.2, 0.8, 1)
+          archGroup.add(ivyCluster)
+        }
       }
     }
-  }
 
-  // Overhead Beams & Rafters
-  const beamGeo = track(new THREE.BoxGeometry(postThickness, 0.16, archD + 0.5))
-  for (const sx of [-1, 1]) {
-    const beam = new THREE.Mesh(beamGeo, wood)
-    beam.position.set((sx * archW) / 2, archH, 0)
-    beam.castShadow = true
-    archGroup.add(beam)
-  }
+    const beamGeo = track(new THREE.BoxGeometry(postThickness, 0.16, archD + 0.5))
+    for (const sx of [-1, 1]) {
+      const beam = new THREE.Mesh(beamGeo, wood)
+      beam.position.set((sx * archW) / 2, archH, 0)
+      beam.castShadow = true
+      archGroup.add(beam)
+    }
 
-  const rafterGeo = track(new THREE.BoxGeometry(archW + 0.6, 0.12, 0.14))
-  for (let r = -2; r <= 2; r++) {
-    const rafter = new THREE.Mesh(rafterGeo, wood)
-    rafter.position.set(0, archH + 0.12, (r * archD) / 4)
-    rafter.castShadow = true
-    archGroup.add(rafter)
-  }
+    const rafterGeo = track(new THREE.BoxGeometry(archW + 0.6, 0.12, 0.14))
+    for (let r = -2; r <= 2; r++) {
+      const rafter = new THREE.Mesh(rafterGeo, wood)
+      rafter.position.set(0, archH + 0.12, (r * archD) / 4)
+      rafter.castShadow = true
+      archGroup.add(rafter)
+    }
 
-  archGroup.position.set(0, 0, world.gate.z - 2.8)
-  if (!walkCaptureDecor) root.add(archGroup)
+    archGroup.position.set(0, 0, world.gate.z - 2.8)
+    root.add(archGroup)
+  }
 
   // ── Crafted Wooden Garden Bench ─────────────────────────────────────────
   const benchGroup = new THREE.Group()
@@ -963,8 +1045,10 @@ export function buildTerrain(
     { x: 4.5, z: 12.0 },
   ]
 
+  const lanternHalos: THREE.Sprite[] = []
+  const lanternLights: THREE.PointLight[] = []
   if (!walkCaptureDecor) {
-    lanternCoords.forEach((lc) => {
+    lanternCoords.forEach((lc, idx) => {
       const lGroup = new THREE.Group()
       const lPost = new THREE.Mesh(lanternPostGeo, wood)
       lPost.position.y = 0.9
@@ -982,6 +1066,19 @@ export function buildTerrain(
       const cap = new THREE.Mesh(lanternCapGeo, wood)
       cap.position.set(0.28, 1.72, 0)
       lGroup.add(cap)
+
+      if (!minecraftMode) {
+        const halo = createGlowHaloSprite(palette.glow ?? '#ffcf70', 1.25, isNight ? 0.85 : twilight ? 0.68 : 0.22)
+        halo.position.set(0.28, 1.58, 0)
+        lGroup.add(halo)
+        lanternHalos.push(halo)
+        if (idx < 3) {
+          const ptLight = new THREE.PointLight(palette.glow ?? '#ffc875', isNight ? 2.4 : twilight ? 1.5 : 0.25, 11, 1.6)
+          ptLight.position.set(0.28, 1.52, 0)
+          lGroup.add(ptLight)
+          lanternLights.push(ptLight)
+        }
+      }
 
       lGroup.position.set(lc.x, 0, lc.z)
       root.add(lGroup)
@@ -1022,6 +1119,7 @@ export function buildTerrain(
   basinLip.receiveShadow = true
   sanctuaryGroup.add(basinLip)
 
+  const starlightBasinShader = richWatercolor ? track(createStarlightBasinMaterial()) : null
   const basinPoolMat = track(
     new THREE.MeshStandardMaterial({
       color: '#1a1f3c',
@@ -1031,25 +1129,48 @@ export function buildTerrain(
       emissiveIntensity: 0.28,
     }),
   )
-  const basinPool = new THREE.Mesh(track(new THREE.CircleGeometry(1.32, 24)), basinPoolMat)
+  const basinPool = new THREE.Mesh(
+    track(new THREE.CircleGeometry(1.32, 32)),
+    starlightBasinShader ?? basinPoolMat,
+  )
   basinPool.rotation.x = -Math.PI / 2
-  basinPool.position.set(scCenter.x, 0.3, scCenter.z)
+  basinPool.position.set(scCenter.x, 0.31, scCenter.z)
   sanctuaryGroup.add(basinPool)
 
-  // Rustic Timber Gateway at the South entrance of Sanctuary Circle
-  const scArch = new THREE.Group()
-  for (const sx of [-1.8, 1.8]) {
-    const post = new THREE.Mesh(track(new THREE.BoxGeometry(0.25, 2.5, 0.25)), wood)
-    post.position.set(sx, 1.25, 0)
-    post.castShadow = true
-    scArch.add(post)
+  let sanctuaryBasinLight: THREE.PointLight | null = null
+  if (richWatercolor) {
+    sanctuaryBasinLight = new THREE.PointLight('#7dd3fc', isNight ? 2.4 : twilight ? 1.5 : 0.4, 12, 1.6)
+    sanctuaryBasinLight.position.set(scCenter.x, 1.1, scCenter.z)
+    sanctuaryGroup.add(sanctuaryBasinLight)
   }
-  const scLintel = new THREE.Mesh(track(new THREE.BoxGeometry(4.2, 0.2, 0.3)), wood)
-  scLintel.position.set(0, 2.45, 0)
-  scLintel.castShadow = true
-  scArch.add(scLintel)
-  scArch.position.set(scCenter.x, 0, scCenter.z + scCenter.radius)
-  sanctuaryGroup.add(scArch)
+
+  // Rustic Timber Gateway at the South entrance of Sanctuary Circle
+  let sanctuaryArchHandle: ReturnType<typeof buildSanctuaryArchway> | null = null
+  if (richWatercolor) {
+    sanctuaryArchHandle = buildSanctuaryArchway(
+      scCenter.x,
+      scCenter.z + scCenter.radius,
+      wood,
+      rockMat,
+      palette,
+      sanctuaryGroup,
+      track,
+    )
+  } else {
+    const scArch = new THREE.Group()
+    for (const sx of [-1.8, 1.8]) {
+      const post = new THREE.Mesh(track(new THREE.BoxGeometry(0.25, 2.5, 0.25)), wood)
+      post.position.set(sx, 1.25, 0)
+      post.castShadow = true
+      scArch.add(post)
+    }
+    const scLintel = new THREE.Mesh(track(new THREE.BoxGeometry(4.2, 0.2, 0.3)), wood)
+    scLintel.position.set(0, 2.45, 0)
+    scLintel.castShadow = true
+    scArch.add(scLintel)
+    scArch.position.set(scCenter.x, 0, scCenter.z + scCenter.radius)
+    sanctuaryGroup.add(scArch)
+  }
 
   // ── "The Grove Project" Community Milestone 3D Unlocks ─────────────────
   const unlockedFeatures = new Set(world.groveMilestone?.unlockedFeatures ?? [])
@@ -1078,67 +1199,83 @@ export function buildTerrain(
   }
 
   // Tier 2 (75 waterings): 40 Bioluminescent Emerald Fireflies over Sanctuary Circle
+  let sanctuaryFireflyShader: THREE.ShaderMaterial | null = null
   if (unlockedFeatures.has('fireflies')) {
-    const ffCount = 40
+    const ffCount = 48
     sanctuaryFireflyPositions = new Float32Array(ffCount * 3)
+    const ffPhases = new Float32Array(ffCount)
+    const ffScales = new Float32Array(ffCount)
     const ffRng = gardenRng(75)
     for (let i = 0; i < ffCount; i++) {
       const a = ffRng() * Math.PI * 2
       const r = ffRng() * (scCenter.radius * 0.92)
       sanctuaryFireflyPositions[i * 3] = scCenter.x + Math.cos(a) * r
-      sanctuaryFireflyPositions[i * 3 + 1] = 0.45 + ffRng() * 2.2
+      sanctuaryFireflyPositions[i * 3 + 1] = 0.45 + ffRng() * 2.5
       sanctuaryFireflyPositions[i * 3 + 2] = scCenter.z + Math.sin(a) * r
+      ffPhases[i] = ffRng()
+      ffScales[i] = 0.7 + ffRng() * 0.9
     }
     const ffGeo = track(new THREE.BufferGeometry())
     ffGeo.setAttribute('position', new THREE.BufferAttribute(sanctuaryFireflyPositions, 3))
-    const ffMat = track(
-      new THREE.PointsMaterial({
-        color: '#34d399',
-        size: 0.14,
-        transparent: true,
-        opacity: 0.92,
-        depthWrite: false,
+    ffGeo.setAttribute('aPhase', new THREE.BufferAttribute(ffPhases, 1))
+    ffGeo.setAttribute('aScale', new THREE.BufferAttribute(ffScales, 1))
+    sanctuaryFireflyShader = track(
+      createSoftGlowParticleMaterial('#5eead4', {
+        size: 36.0,
+        opacity: 0.94,
+        pulseSpeed: 2.3,
       }),
     )
-    sanctuaryFireflies = new THREE.Points(ffGeo, ffMat)
+    sanctuaryFireflies = new THREE.Points(ffGeo, sanctuaryFireflyShader)
     sanctuaryGroup.add(sanctuaryFireflies)
   }
 
   // Tier 3 (150 waterings): Ancient Grandfather Sakura Tree at (0, -32.2)
+  let sakuraHandle: ReturnType<typeof buildGrandfatherSakura> | null = null
   if (unlockedFeatures.has('sakura_tree')) {
-    const sakuraGroup = new THREE.Group()
-    sakuraGroup.name = 'grove:sakura_tree'
-    const trunkMat = track(new THREE.MeshStandardMaterial({ color: '#432818', roughness: 0.88 }))
-    const sakuraBlossomMat = track(
-      new THREE.MeshStandardMaterial({
-        color: '#fbcfe8',
-        emissive: '#f472b6',
-        emissiveIntensity: 0.48,
-        roughness: 0.45,
-      }),
-    )
-    const trunk = new THREE.Mesh(track(new THREE.CylinderGeometry(0.42, 0.72, 4.2, 10)), trunkMat)
-    trunk.position.y = 2.1
-    trunk.castShadow = true
-    sakuraGroup.add(trunk)
+    if (richWatercolor) {
+      sakuraHandle = buildGrandfatherSakura(
+        scCenter.x,
+        scCenter.z - scCenter.radius - 1.2,
+        palette,
+        sanctuaryGroup,
+        track,
+      )
+    } else {
+      const sakuraGroup = new THREE.Group()
+      sakuraGroup.name = 'grove:sakura_tree'
+      const trunkMat = track(new THREE.MeshStandardMaterial({ color: '#432818', roughness: 0.88 }))
+      const sakuraBlossomMat = track(
+        new THREE.MeshStandardMaterial({
+          color: '#fbcfe8',
+          emissive: '#f472b6',
+          emissiveIntensity: 0.48,
+          roughness: 0.45,
+        }),
+      )
+      const trunk = new THREE.Mesh(track(new THREE.CylinderGeometry(0.42, 0.72, 4.2, 10)), trunkMat)
+      trunk.position.y = 2.1
+      trunk.castShadow = true
+      sakuraGroup.add(trunk)
 
-    const canopyOffsets = [
-      { x: 0, y: 4.8, z: 0, rx: 2.8, ry: 1.7, rz: 2.8 },
-      { x: -1.6, y: 4.1, z: 0.8, rx: 1.9, ry: 1.3, rz: 1.9 },
-      { x: 1.6, y: 4.2, z: 0.7, rx: 1.9, ry: 1.3, rz: 1.9 },
-      { x: 0, y: 3.9, z: 1.6, rx: 2.0, ry: 1.2, rz: 1.8 },
-      { x: 0, y: 5.7, z: -0.3, rx: 2.1, ry: 1.4, rz: 2.1 },
-    ]
-    const sakuraSphereGeo = track(new THREE.SphereGeometry(1, 12, 10))
-    for (const co of canopyOffsets) {
-      const lobe = new THREE.Mesh(sakuraSphereGeo, sakuraBlossomMat)
-      lobe.scale.set(co.rx, co.ry, co.rz)
-      lobe.position.set(co.x, co.y, co.z)
-      lobe.castShadow = true
-      sakuraGroup.add(lobe)
+      const canopyOffsets = [
+        { x: 0, y: 4.8, z: 0, rx: 2.8, ry: 1.7, rz: 2.8 },
+        { x: -1.6, y: 4.1, z: 0.8, rx: 1.9, ry: 1.3, rz: 1.9 },
+        { x: 1.6, y: 4.2, z: 0.7, rx: 1.9, ry: 1.3, rz: 1.9 },
+        { x: 0, y: 3.9, z: 1.6, rx: 2.0, ry: 1.2, rz: 1.8 },
+        { x: 0, y: 5.7, z: -0.3, rx: 2.1, ry: 1.4, rz: 2.1 },
+      ]
+      const sakuraSphereGeo = track(new THREE.SphereGeometry(1, 12, 10))
+      for (const co of canopyOffsets) {
+        const lobe = new THREE.Mesh(sakuraSphereGeo, sakuraBlossomMat)
+        lobe.scale.set(co.rx, co.ry, co.rz)
+        lobe.position.set(co.x, co.y, co.z)
+        lobe.castShadow = true
+        sakuraGroup.add(lobe)
+      }
+      sakuraGroup.position.set(scCenter.x, 0, scCenter.z - scCenter.radius - 1.2)
+      sanctuaryGroup.add(sakuraGroup)
     }
-    sakuraGroup.position.set(scCenter.x, 0, scCenter.z - scCenter.radius - 1.2)
-    sanctuaryGroup.add(sakuraGroup)
   }
 
   // Tier 4 (300 waterings): Illuminated Starlight Fountain Jets in Central Basin
@@ -1165,24 +1302,27 @@ export function buildTerrain(
     sanctuaryGroup.add(upperBowl)
   }
 
-  // Tier 5 (500 waterings): Aurora Borealis Night Sky Ribbons
-  if (unlockedFeatures.has('aurora')) {
-    const auroraColors = ['#34d399', '#a855f7']
-    auroraColors.forEach((col, idx) => {
-      const aMat = track(
-        new THREE.MeshBasicMaterial({
-          color: col,
-          transparent: true,
-          opacity: 0.32,
-          side: THREE.DoubleSide,
-          depthWrite: false,
-        }),
+  // Tier 5 (500 waterings) OR subtle celestial aurora at deep starlit night
+  const auroraMats: THREE.ShaderMaterial[] = []
+  const hasFullAurora = unlockedFeatures.has('aurora')
+  if (hasFullAurora || richWatercolor) {
+    const auroraDefs = [
+      { a: '#34d399', b: '#818cf8', r: 78, y: 44, h: 18 },
+      { a: '#2dd4bf', b: '#c084fc', r: 88, y: 50, h: 20 },
+    ]
+    auroraDefs.forEach((def) => {
+      const aMat = track(createAuroraShaderMaterial(def.a, def.b))
+      const nightStrength = Math.max(0, (starAlpha - 0.42) / 0.58)
+      aMat.uniforms.uOpacity.value = nightStrength * (hasFullAurora ? 0.52 : 0.26)
+      const aGeo = track(
+        new THREE.CylinderGeometry(def.r, def.r + 5, def.h, 48, 4, true, Math.PI * 0.55, Math.PI * 0.9),
       )
-      const aGeo = track(new THREE.CylinderGeometry(68 + idx * 6, 72 + idx * 6, 14, 32, 1, true, Math.PI * 0.65, Math.PI * 0.7))
       const ribbon = new THREE.Mesh(aGeo, aMat)
-      ribbon.position.set(0, 46 + idx * 6, -15)
+      ribbon.position.set(0, def.y, -15)
+      ribbon.visible = nightStrength > 0.02
       root.add(ribbon)
       auroraRibbons.push(ribbon)
+      auroraMats.push(aMat)
     })
   }
 
@@ -1191,14 +1331,15 @@ export function buildTerrain(
   // ── Negative-Space Masking: Bed Filler Flora (Wild Clover & Ferns) ──────
   let fillerMat: THREE.MeshStandardMaterial | null = null
   if (!minecraftMode && world.fillerFlora && world.fillerFlora.length > 0) {
-    const fillerGeo = track(new THREE.ConeGeometry(0.14, 0.22, 6))
-    fillerMat = track(twilightSceneryMat(palette, palette.silSoft ?? '#3e6b3f', twilight, starAlpha, 0.92))
+    const fillerGeo = track(new THREE.IcosahedronGeometry(0.16, 1))
+    fillerGeo.scale(1.25, 0.55, 1.25)
+    fillerMat = track(twilightSceneryMat(palette, palette.silSoft ?? '#3e6b3f', twilight, starAlpha, 0.88))
     const fillerInst = new THREE.InstancedMesh(fillerGeo, fillerMat, world.fillerFlora.length)
     const fDummy = new THREE.Object3D()
     world.fillerFlora.forEach((fl, i) => {
-      fDummy.position.set(fl.x, 0.1, fl.z)
+      fDummy.position.set(fl.x, 0.07, fl.z)
       fDummy.rotation.y = (i * 1.618) % (Math.PI * 2)
-      fDummy.scale.setScalar(fl.scale)
+      fDummy.scale.setScalar(fl.scale * 0.9)
       fDummy.updateMatrix()
       fillerInst.setMatrixAt(i, fDummy.matrix)
     })
@@ -1209,41 +1350,47 @@ export function buildTerrain(
   // ── Garden Bonds: Twin Fireflies at Entrance Pergola ─────────────────
   let bondFireflies: THREE.Points | null = null
   let bondPositions: Float32Array | null = null
+  let bondFireflyShader: THREE.ShaderMaterial | null = null
   if (world.hasGardenBonds) {
     const bCount = 2
     bondPositions = new Float32Array(bCount * 3)
     const bondGeo = track(new THREE.BufferGeometry())
     bondGeo.setAttribute('position', new THREE.BufferAttribute(bondPositions, 3))
-    const bondMat = track(
-      new THREE.PointsMaterial({
-        color: '#fbbf24',
-        size: 0.16,
-        transparent: true,
-        opacity: 0.95,
-        depthWrite: false,
+    bondGeo.setAttribute('aPhase', new THREE.BufferAttribute(new Float32Array([0, 0.5]), 1))
+    bondGeo.setAttribute('aScale', new THREE.BufferAttribute(new Float32Array([1.2, 1.2]), 1))
+    bondFireflyShader = track(
+      createSoftGlowParticleMaterial('#fbbf24', {
+        size: 46.0,
+        opacity: 0.98,
+        pulseSpeed: 2.6,
       }),
     )
-    bondFireflies = new THREE.Points(bondGeo, bondMat)
+    bondFireflies = new THREE.Points(bondGeo, bondFireflyShader)
     root.add(bondFireflies)
   }
 
   // ── Garden Shed ────────────────────────────────────────────────────────
   const roof = track(new THREE.MeshStandardMaterial({ color: palette.sil, roughness: 0.7 }))
-  const shed = new THREE.Group()
-  const body = new THREE.Mesh(track(new THREE.BoxGeometry(world.shed.width, 2.4, world.shed.depth)), wood)
-  body.position.y = 1.2
-  body.castShadow = true
-  shed.add(body)
-  const roofMesh = new THREE.Mesh(
-    track(new THREE.ConeGeometry(Math.max(world.shed.width, world.shed.depth) * 0.72, 1.1, 4)),
-    roof,
-  )
-  roofMesh.position.y = 2.85
-  roofMesh.rotation.y = Math.PI / 4
-  shed.add(roofMesh)
-  shed.position.set(world.shed.x, 0, world.shed.z)
-  shed.rotation.y = world.shed.yaw
-  if (!walkCaptureDecor) root.add(shed)
+  let shedHandle: ReturnType<typeof buildCozyGardenShed> | null = null
+  if (richWatercolor) {
+    shedHandle = buildCozyGardenShed(world.shed, wood, roof, rockMat, palette, root, track)
+  } else if (!walkCaptureDecor) {
+    const shed = new THREE.Group()
+    const body = new THREE.Mesh(track(new THREE.BoxGeometry(world.shed.width, 2.4, world.shed.depth)), wood)
+    body.position.y = 1.2
+    body.castShadow = true
+    shed.add(body)
+    const roofMesh = new THREE.Mesh(
+      track(new THREE.ConeGeometry(Math.max(world.shed.width, world.shed.depth) * 0.72, 1.1, 4)),
+      roof,
+    )
+    roofMesh.position.y = 2.85
+    roofMesh.rotation.y = Math.PI / 4
+    shed.add(roofMesh)
+    shed.position.set(world.shed.x, 0, world.shed.z)
+    shed.rotation.y = world.shed.yaw
+    root.add(shed)
+  }
 
   // ── Perimeter Fence & Gate ──────────────────────────────────────────────
   const hedgeMat = track(
@@ -1299,7 +1446,7 @@ export function buildTerrain(
   root.add(lintel)
   }
 
-  // ── Distant Hills ───────────────────────────────────────────────────────
+  // ── Distant Hills & Layered Mountain Silhouettes ────────────────────────
   const hillColor = palette.hills[1] ?? palette.hills[0] ?? palette.silSoft
   const hillMat = track(
     new THREE.MeshStandardMaterial({
@@ -1309,15 +1456,18 @@ export function buildTerrain(
       emissiveIntensity: twilight ? 0.24 + starAlpha * 0.14 : 0,
     }),
   )
-  const hillGeo = track(new THREE.SphereGeometry(1, 10, 8))
-  const hills = [
-    { x: -32, z: -44, s: 18 },
-    { x: 8, z: -48, s: 22 },
-    { x: 36, z: -40, s: 16 },
-    { x: -40, z: 12, s: 15 },
-    { x: 42, z: 18, s: 17 },
-  ]
-  if (!minecraftMode) {
+  let mountainRings: ReturnType<typeof buildHorizonMountainRings> | null = null
+  if (richWatercolor) {
+    mountainRings = buildHorizonMountainRings(palette, root, track)
+  } else if (!minecraftMode) {
+    const hillGeo = track(new THREE.SphereGeometry(1, 10, 8))
+    const hills = [
+      { x: -32, z: -44, s: 18 },
+      { x: 8, z: -48, s: 22 },
+      { x: 36, z: -40, s: 16 },
+      { x: -40, z: 12, s: 15 },
+      { x: 42, z: 18, s: 17 },
+    ]
     for (const h of hills) {
       const mesh = new THREE.Mesh(hillGeo, hillMat)
       mesh.scale.set(h.s, h.s * 0.42, h.s * 0.85)
@@ -1326,8 +1476,19 @@ export function buildTerrain(
     }
   }
 
-  // ── Grass Tufts ─────────────────────────────────────────────────────────
-  if (!minecraftMode && !reducedMotion) {
+  // ── Grass Blades & Wildflower Carpet ────────────────────────────────────
+  const fogColor = hexColor(palette.sky[2] ?? palette.bank)
+  let meadowHandle: MeadowHandle | null = null
+  if (richWatercolor) {
+    meadowHandle = buildMeadowGrassAndWildflowers(
+      world,
+      palette,
+      fogColor,
+      root,
+      track,
+      reducedMotion,
+    )
+  } else if (!minecraftMode && !reducedMotion) {
     const tuftGeo = track(new THREE.ConeGeometry(0.07, 0.28, 5))
     const tuftMat = track(new THREE.MeshStandardMaterial({ color: palette.hills[0] ?? '#4e2749', roughness: 1 }))
     const tuftMatAlt = track(
@@ -1364,7 +1525,8 @@ export function buildTerrain(
     root.add(tufts, tuftsLow)
   }
 
-  // ── Celestial Sphere & Stylized Floating Clouds ──────────────────────────
+  // ── Celestial Sphere, Shader Sky Dome & Twinkling Starfield ─────────────
+  const useShaderSky = richWatercolor
   const pixelSkyTex =
     minecraftMode && twilight ? minecraftSkyTexture(palette) : minecraftMode ? skyTexture(palette) : null
   const skyTex = track(minecraftMode ? pixelSkyTex! : watercolorSkyTexture(palette))
@@ -1373,15 +1535,27 @@ export function buildTerrain(
       map: skyTex,
       side: THREE.BackSide,
       depthWrite: false,
-      // Day pixel sky matches c0 (fogged dome); dusk banded texture stays unfogged in applyPalette.
       fog: minecraftMode && !twilight,
       toneMapped: minecraftMode,
     }),
   )
-  const sky = new THREE.Mesh(track(new THREE.SphereGeometry(180, 16, 12)), skyMat)
+  const shaderSkyMat = useShaderSky ? track(createAtmosphericSkyMaterial(palette)) : null
+  const sky = new THREE.Mesh(
+    track(new THREE.SphereGeometry(185, useShaderSky ? 32 : 16, useShaderSky ? 20 : 12)),
+    shaderSkyMat ?? skyMat,
+  )
   sky.frustumCulled = false
   sky.renderOrder = -1000
   root.add(sky)
+
+  let starfield: ReturnType<typeof createStarfield> | null = null
+  if (useShaderSky) {
+    starfield = createStarfield(168, 900)
+    track(starfield.geometry)
+    track(starfield.material)
+    starfield.material.uniforms.uAlpha.value = starAlpha
+    root.add(starfield.points)
+  }
 
   // Celestial Body (Sun or Moon)
   const celestialMat = track(
@@ -1399,7 +1573,7 @@ export function buildTerrain(
 
   const pixelDuskSky = (star: number) => minecraftMode && star > 0.18 && star < 0.72
   const applyPixelDuskSkyDecor = (star: number) => {
-    const hide = pixelDuskSky(star)
+    const hide = useShaderSky || pixelDuskSky(star)
     celestialMesh.visible = !hide
     smoothCloudGroups.forEach((g) => {
       g.visible = !hide
@@ -1458,8 +1632,6 @@ export function buildTerrain(
 
   applyPixelDuskSkyDecor(starAlpha)
 
-  const fogColor = hexColor(palette.sky[2] ?? palette.bank)
-
   return {
     root,
     ground,
@@ -1468,6 +1640,17 @@ export function buildTerrain(
     fogColor,
     surfaceY,
     tick: (time: number, dt: number) => {
+      const timeSec = time * 0.001
+      if (shaderSkyMat) shaderSkyMat.uniforms.uTime.value = timeSec
+      if (starfield) starfield.material.uniforms.uTime.value = timeSec
+      if (shaderWaterMat) shaderWaterMat.uniforms.uTime.value = timeSec
+      if (starlightBasinShader) starlightBasinShader.uniforms.uTime.value = timeSec
+      if (sanctuaryFireflyShader) sanctuaryFireflyShader.uniforms.uTime.value = timeSec
+      if (bondFireflyShader) bondFireflyShader.uniforms.uTime.value = timeSec
+      meadowHandle?.tick(timeSec)
+      pondEco?.tick(timeSec)
+      for (const am of auroraMats) am.uniforms.uTime.value = timeSec
+
       if (reducedMotion) return
 
       // Floating candle boats bobbing & drifting on the water
@@ -1551,9 +1734,13 @@ export function buildTerrain(
           groundMat.emissiveIntensity = 0.32
         }
       } else {
-        groundMat.color.copy(ground)
+        groundMat.color.copy(richWalkGround ? computeRichMeadowTint(next) : ground)
         if (groundMat instanceof THREE.MeshStandardMaterial) {
-          if (twilight) {
+          if (richWalkGround) {
+            groundMat.emissive.set(nextNight ? '#0e2432' : twilight ? '#302418' : '#000000')
+            groundMat.emissiveIntensity = nextNight ? 0.16 : twilight ? 0.12 : 0
+            groundMat.roughness = 0.92
+          } else if (twilight) {
             groundMat.emissive.set(next.hills[0] ?? next.glow ?? next.silSoft)
             groundMat.emissiveIntensity = 0.24 + star * 0.24
             groundMat.roughness = 0.86
@@ -1607,8 +1794,14 @@ export function buildTerrain(
         hillMat.emissive.set('#000000')
         hillMat.emissiveIntensity = 0
       }
-      soilBermMat.color.set(next.hills[0] ?? '#3a1f33')
-      steppingStoneMat.color.set(next.bank)
+      if (!richWalkGround) {
+        soilBermMat.color.set(next.hills[0] ?? '#3a1f33')
+        steppingStoneMat.color.set(next.bank)
+      } else {
+        soilBermMat.color.copy(computeRichMeadowTint(next)).multiplyScalar(0.86)
+        steppingStoneMat.color.set(nextNight ? '#4f5a6b' : twilight ? '#7f6e60' : '#9c8f7d')
+        pathMat.color.set(nextNight ? '#283240' : twilight ? '#4d4138' : '#6c5f50')
+      }
       const nextTwilight = star > 0.22
       const sceneryRock = twilightSceneryColor(next, next.bank, nextTwilight)
       rockMat.color.copy(sceneryRock)
@@ -1665,7 +1858,46 @@ export function buildTerrain(
         cloudMat.emissiveIntensity = 0
         cloudMat.opacity = nextNight ? 0.45 : 0.75
       }
-      fogColor.set(next.sky[2] ?? next.bank)
+      const nextFogHorizon = new THREE.Color(next.sky[next.sky.length - 1] ?? next.sky[2] ?? next.bank)
+      const nextFogMid = new THREE.Color(next.sky[2] ?? next.sky[1] ?? next.bank)
+      fogColor.copy(nextFogHorizon).lerp(nextFogMid, nextNight ? 0.62 : nextTwilight ? 0.42 : 0.48)
+      if (shaderSkyMat) {
+        updateAtmosphericSkyUniforms(shaderSkyMat, next)
+      }
+      if (starfield) {
+        starfield.material.uniforms.uAlpha.value = star
+      }
+      if (shaderWaterMat) {
+        updateReflectiveWaterUniforms(shaderWaterMat, next)
+      }
+      meadowHandle?.recolor(
+        next,
+        fogColor,
+        nextNight ? 30 : nextTwilight ? 36 : 42,
+        nextNight ? 120 : nextTwilight ? 132 : 145,
+      )
+      mountainRings?.recolor(next)
+      pondEco?.recolor(next)
+      pergolaHandle?.recolor(next)
+      sanctuaryArchHandle?.recolor(next)
+      sakuraHandle?.recolor(next)
+      shedHandle?.recolor(next)
+      for (const h of lanternHalos) {
+        ;(h.material as THREE.SpriteMaterial).color.set(next.glow ?? '#ffcf70')
+        ;(h.material as THREE.SpriteMaterial).opacity = nextNight ? 0.88 : nextTwilight ? 0.68 : 0.22
+      }
+      for (const l of lanternLights) {
+        l.color.set(next.glow ?? '#ffc875')
+        l.intensity = nextNight ? 2.6 : nextTwilight ? 1.65 : 0.25
+      }
+      if (sanctuaryBasinLight) {
+        sanctuaryBasinLight.intensity = nextNight ? 2.6 : nextTwilight ? 1.6 : 0.4
+      }
+      const auroraNight = Math.max(0, (star - 0.42) / 0.58)
+      auroraMats.forEach((am, idx) => {
+        am.uniforms.uOpacity.value = auroraNight * (hasFullAurora ? 0.52 : 0.26)
+        if (auroraRibbons[idx]) auroraRibbons[idx].visible = auroraNight > 0.02
+      })
       const nextPixelSky =
         minecraftMode && nextTwilight
           ? minecraftSkyTexture(next)

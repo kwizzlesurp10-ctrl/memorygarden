@@ -1,4 +1,14 @@
-import { ArrowLeft, PersonSimpleWalk } from '@phosphor-icons/react'
+import {
+  ArrowLeft,
+  Camera,
+  Clock,
+  MoonStars,
+  Pause,
+  PersonSimpleWalk,
+  Play,
+  Sun,
+  SunHorizon,
+} from '@phosphor-icons/react'
 import type { PlayerState, WorldPlant, GardenWorld } from '@/lib/open-world/types'
 import type { GardenGiftType } from '@/lib/types'
 import type { PlantHealthStatus } from '@/lib/tending-logic'
@@ -30,7 +40,20 @@ interface OpenWorldHudProps {
   onOpenGift?: (giftId: string) => void
   captureMode?: boolean
   hidePointerHint?: boolean
+  todOverride?: number | null
+  onTodChange?: (hour: number | null) => void
+  guidedStroll?: boolean
+  onToggleGuidedStroll?: () => void
+  onCapturePostcard?: () => void
 }
+
+const ATMOSPHERE_PRESETS: Array<{ id: string; label: string; hour: number }> = [
+  { id: 'dawn', label: 'Dawn', hour: 6.3 },
+  { id: 'day', label: 'Midday', hour: 13.0 },
+  { id: 'golden', label: 'Golden', hour: 18.2 },
+  { id: 'dusk', label: 'Twilight', hour: 19.35 },
+  { id: 'night', label: 'Starlight', hour: 22.2 },
+]
 
 export function OpenWorldHud({
   world,
@@ -56,6 +79,11 @@ export function OpenWorldHud({
   onOpenGift,
   captureMode = false,
   hidePointerHint = false,
+  todOverride = null,
+  onTodChange,
+  guidedStroll = false,
+  onToggleGuidedStroll,
+  onCapturePostcard,
 }: OpenWorldHudProps) {
   if (captureMode) return null
   const groveMilestone = world.groveMilestone
@@ -149,15 +177,97 @@ export function OpenWorldHud({
       ) : null}
 
       {!webglFailed && !locked && !coarse && !hidePointerHint ? (
-        <button
-          type="button"
-          onClick={onLock}
-          aria-label="Lock pointer to look around the garden"
-          className="pointer-events-auto absolute left-1/2 top-[42%] -translate-x-1/2 rounded-2xl border border-[#f0e7da]/25 bg-black/50 px-5 py-4 text-center backdrop-blur-md"
+        <div className="pointer-events-auto absolute bottom-4 left-4 flex items-center gap-2">
+          <button
+            type="button"
+            onClick={onLock}
+            aria-label="Lock pointer to look around the garden"
+            className="flex items-center gap-2 rounded-full border border-[#f0e7da]/22 bg-[#0d0913]/52 px-3.5 py-2 text-xs text-[#f0e7da]/90 shadow-lg backdrop-blur-md hover:bg-[#0d0913]/72 transition-colors"
+          >
+            <span className="font-medium text-[#fff8ee]">Drag or click to look</span>
+            <span className="hidden lg:inline text-[#f0e7da]/55">· WASD walk · Shift run · Q water · E remember</span>
+          </button>
+        </div>
+      ) : null}
+
+      {!webglFailed && (onTodChange || onToggleGuidedStroll || onCapturePostcard) ? (
+        <div
+          className="pointer-events-auto absolute bottom-4 right-4 flex flex-wrap items-center justify-end gap-1.5"
+          data-testid="walk-atmosphere-controls"
         >
-          <p className="text-sm font-medium">Click to look around</p>
-          <p className="mt-1 text-xs text-[#f0e7da]/70">WASD walk · Shift run · Q water · E remember · Esc release look</p>
-        </button>
+          {onTodChange ? (
+            <div
+              className="flex items-center gap-0.5 rounded-full border border-[#f0e7da]/22 bg-[#0d0913]/55 p-1 backdrop-blur-md shadow-lg"
+              role="group"
+              aria-label="Garden time of day"
+            >
+              {ATMOSPHERE_PRESETS.map((preset) => {
+                const active = todOverride !== null && Math.abs(todOverride - preset.hour) < 0.2
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    onClick={() => onTodChange(active ? null : preset.hour)}
+                    title={preset.label}
+                    className={`flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                      active
+                        ? 'bg-[#f0e7da]/28 text-[#fff8ee] shadow-sm'
+                        : 'text-[#f0e7da]/72 hover:text-[#fff8ee] hover:bg-white/10'
+                    }`}
+                  >
+                    {preset.id === 'dawn' || preset.id === 'golden' ? (
+                      <SunHorizon size={13} />
+                    ) : preset.id === 'day' ? (
+                      <Sun size={13} />
+                    ) : (
+                      <MoonStars size={13} />
+                    )}
+                    <span className="hidden sm:inline">{preset.label}</span>
+                  </button>
+                )
+              })}
+              {todOverride !== null ? (
+                <button
+                  type="button"
+                  onClick={() => onTodChange(null)}
+                  title="Return to live local time"
+                  className="flex items-center gap-1 rounded-full px-2 py-1 text-[11px] text-[#f0e7da]/65 hover:text-[#fff8ee] hover:bg-white/10 transition-colors"
+                >
+                  <Clock size={12} />
+                </button>
+              ) : null}
+            </div>
+          ) : null}
+
+          {onToggleGuidedStroll ? (
+            <button
+              type="button"
+              onClick={onToggleGuidedStroll}
+              aria-pressed={guidedStroll}
+              title={guidedStroll ? 'Pause guided stroll' : 'Start cinematic guided stroll'}
+              className={`flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium backdrop-blur-md shadow-lg transition-colors ${
+                guidedStroll
+                  ? 'border-amber-300/50 bg-amber-500/25 text-amber-100'
+                  : 'border-[#f0e7da]/22 bg-[#0d0913]/55 text-[#f0e7da]/85 hover:bg-[#0d0913]/75'
+              }`}
+            >
+              {guidedStroll ? <Pause size={13} weight="fill" /> : <Play size={13} weight="fill" />}
+              <span>{guidedStroll ? 'Strolling' : 'Guided stroll'}</span>
+            </button>
+          ) : null}
+
+          {onCapturePostcard ? (
+            <button
+              type="button"
+              onClick={onCapturePostcard}
+              title="Save a postcard snapshot of this view"
+              aria-label="Save a postcard snapshot"
+              className="flex h-8 w-8 items-center justify-center rounded-full border border-[#f0e7da]/22 bg-[#0d0913]/55 text-[#f0e7da]/85 backdrop-blur-md shadow-lg hover:bg-[#0d0913]/75 transition-colors"
+            >
+              <Camera size={14} />
+            </button>
+          ) : null}
+        </div>
       ) : null}
 
       {canHarvestDew && !nearby && !webglFailed ? (
@@ -305,11 +415,7 @@ export function OpenWorldHud({
         <div className="pointer-events-auto absolute bottom-6 left-4">
           <VirtualJoystick onChange={onStick} />
         </div>
-      ) : (
-        <p className="absolute bottom-5 left-1/2 -translate-x-1/2 text-[11px] tracking-wide text-[#f0e7da]/45">
-          Walk your garden · plants keep their stories
-        </p>
-      )}
+      ) : null}
     </div>
   )
 }

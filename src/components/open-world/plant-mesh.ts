@@ -6,6 +6,7 @@ import { plantStageToIndex } from '@/lib/garden/stage'
 import type { PlantVisualRecipe } from '@/lib/open-world/plant-visual'
 import type { WorldPlant } from '@/lib/open-world/types'
 import { TRUNK_DAY } from '@/lib/garden/plant-visual-spec'
+import { getSoftHaloTexture } from './atmosphere'
 
 const geo = {
   stem: new THREE.CylinderGeometry(1, 1, 1, 8),
@@ -653,10 +654,12 @@ export function createPlantGroup(
     moteGeo.setAttribute('position', new THREE.BufferAttribute(motePos, 3))
     const moteMat = new THREE.PointsMaterial({
       color: '#e9d5ff',
-      size: 0.045,
+      map: getSoftHaloTexture(),
+      size: 0.14,
       transparent: true,
-      opacity: 0.85,
+      opacity: 0.9,
       depthWrite: false,
+      blending: THREE.AdditiveBlending,
     })
     g.add(new THREE.Points(moteGeo, moteMat))
 
@@ -821,10 +824,12 @@ export function createPlantGroup(
     moteGeo.setAttribute('position', new THREE.BufferAttribute(motePositions, 3))
     const moteMat = new THREE.PointsMaterial({
       color: '#6ee7b7',
-      size: 0.05,
+      map: getSoftHaloTexture(),
+      size: 0.15,
       transparent: true,
-      opacity: 0.85,
+      opacity: 0.9,
       depthWrite: false,
+      blending: THREE.AdditiveBlending,
     })
     const motes = new THREE.Points(moteGeo, moteMat)
     g.add(motes)
@@ -1369,7 +1374,7 @@ export function disposePlantGroup(group: THREE.Group): void {
         if (!m || typeof m.dispose !== 'function') return
         if (m.userData?.isSharedStatic) return
         const std = m as THREE.MeshStandardMaterial
-        if (std.map && typeof std.map.dispose === 'function' && !std.map.userData?.isSharedStatic) {
+        if (std.map && typeof std.map.dispose === 'function' && !std.map.userData?.isSharedStatic && std.map !== getSoftHaloTexture()) {
           std.map.dispose()
         }
         std.emissiveMap?.dispose()

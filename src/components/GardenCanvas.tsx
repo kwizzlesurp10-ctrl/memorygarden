@@ -41,7 +41,16 @@ import { getPlantOfWeek, hasWeeklySeedForWeek } from '@/lib/garden/plant-of-week
 import { loadShed, saveShed } from '@/lib/garden/shed-storage'
 import { getLocalUser } from '@/lib/local-user'
 import { toast } from 'sonner'
+import { Clock, MoonStars, Sun, SunHorizon } from '@phosphor-icons/react'
 import { GardenSceneMemoryPlant } from '@/components/garden/GardenSceneMemoryPlant'
+
+const GARDEN_TOD_PRESETS = [
+  { id: 'dawn', label: 'Dawn', hour: 6.3 },
+  { id: 'day', label: 'Day', hour: 13.0 },
+  { id: 'golden', label: 'Golden', hour: 18.2 },
+  { id: 'dusk', label: 'Dusk', hour: 19.35 },
+  { id: 'night', label: 'Night', hour: 22.2 },
+] as const
 
 const RIM_STRENGTH = 0.66
 const GARDEN_SEED = 7
@@ -510,6 +519,16 @@ export function GardenCanvas({
             plantArtStyle={plantArtStyle}
           />
 
+          {/* Subtle painterly atmospheric framing vignette */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 z-10"
+            style={{
+              background:
+                'radial-gradient(ellipse 84% 78% at 50% 48%, rgba(0,0,0,0) 58%, rgba(8,5,14,0.28) 100%)',
+            }}
+          />
+
           {loupe && (
             <div
               data-testid="garden-loupe"
@@ -555,6 +574,62 @@ export function GardenCanvas({
         canvasWidth={SCENE_W}
         canvasHeight={SCENE_H}
       />
+
+      {!dockPanelOpen ? (
+        <div
+          className="hidden md:flex absolute top-3.5 right-[142px] z-40 items-center gap-0.5 rounded-full border border-[#f0e7da]/28 bg-[#0d0913]/68 p-1 text-[#faf4ec] shadow-lg backdrop-blur-md"
+          role="group"
+          aria-label="Garden atmosphere"
+          data-testid="garden-atmosphere-picker"
+        >
+          {GARDEN_TOD_PRESETS.map((preset) => {
+            const active = !playing && Math.abs(tod - preset.hour) < 0.25
+            return (
+              <button
+                key={preset.id}
+                type="button"
+                onClick={() => {
+                  if (active) {
+                    setPlaying(true)
+                    setTod(realClockTod())
+                  } else {
+                    setPlaying(false)
+                    setTod(preset.hour)
+                  }
+                }}
+                title={preset.label}
+                className={`flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                  active
+                    ? 'bg-[#f0e7da]/28 text-[#fff8ee] shadow-sm'
+                    : 'text-[#f0e7da]/72 hover:text-[#fff8ee] hover:bg-white/10'
+                }`}
+              >
+                {preset.id === 'dawn' || preset.id === 'golden' ? (
+                  <SunHorizon size={12} />
+                ) : preset.id === 'day' ? (
+                  <Sun size={12} />
+                ) : (
+                  <MoonStars size={12} />
+                )}
+                <span className="hidden md:inline">{preset.label}</span>
+              </button>
+            )
+          })}
+          {!playing ? (
+            <button
+              type="button"
+              onClick={() => {
+                setPlaying(true)
+                setTod(realClockTod())
+              }}
+              title="Return to live local time"
+              className="flex items-center rounded-full px-2 py-1 text-[11px] text-[#f0e7da]/68 hover:text-[#fff8ee] hover:bg-white/10 transition-colors"
+            >
+              <Clock size={12} />
+            </button>
+          ) : null}
+        </div>
+      ) : null}
 
       <GardenTodControls
         tod={tod}
