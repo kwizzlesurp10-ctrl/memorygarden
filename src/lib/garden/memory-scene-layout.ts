@@ -15,9 +15,9 @@ const CANOPY_GAP_FACTOR = 1.02
 
 const SCENE_MARGIN_X: Record<GardenLandscapeView, { left: number; right: number }> = {
   pond: { left: 102, right: 148 },
-  lakeside: { left: 88, right: 104 },
-  meadow: { left: 82, right: 96 },
-  garden_path: { left: 108, right: 88 },
+  lakeside: { left: 112, right: 112 },
+  meadow: { left: 112, right: 112 },
+  garden_path: { left: 116, right: 116 },
 }
 
 /** Draw scale applied in GardenCanvas (`getPlantSize` × projection). */
@@ -49,9 +49,29 @@ export function cottageKeepOut(view: GardenLandscapeView): { x0: number; x1: num
   return { x0: shed.x - half - pad, x1: shed.x + half + pad * 0.4 }
 }
 
-function hardCanopyRight(view: GardenLandscapeView, cottage: { x0: number; x1: number } | null): number {
+function openHorizontalBounds(
+  view: GardenLandscapeView,
+  cottage: { x0: number; x1: number } | null,
+): { minLeft: number; maxRight: number; cottageOnLeft: boolean } {
   const margin = SCENE_MARGIN_X[view]
-  return cottage ? cottage.x0 - 10 : SCENE_W - margin.right
+  const sceneLeft = margin.left
+  const sceneRight = SCENE_W - margin.right
+  if (!cottage) {
+    return { minLeft: sceneLeft, maxRight: sceneRight, cottageOnLeft: false }
+  }
+  const cottageMid = (cottage.x0 + cottage.x1) * 0.5
+  if (cottageMid < SCENE_W * 0.5) {
+    return {
+      minLeft: Math.max(sceneLeft, cottage.x1 + 10),
+      maxRight: sceneRight,
+      cottageOnLeft: true,
+    }
+  }
+  return {
+    minLeft: sceneLeft,
+    maxRight: Math.min(sceneRight, cottage.x0 - 10),
+    cottageOnLeft: false,
+  }
 }
 
 export interface ResolvedMemoryScenePlacement {
@@ -102,25 +122,26 @@ function applyHudAndScale(t: TreeLayoutItem): void {
 
 /** Clamp current scene x/scale to margins, cottage, and HUD (does not reset to anchor). */
 function applySceneBounds(t: TreeLayoutItem, view: GardenLandscapeView): void {
-  const margin = SCENE_MARGIN_X[view]
   const cottage = cottageKeepOut(view)
-  const maxRight = hardCanopyRight(view, cottage)
+  const { minLeft, maxRight, cottageOnLeft } = openHorizontalBounds(view, cottage)
 
   applyHudAndScale(t)
 
   let cx = t.x
-  const minCx = margin.left + t.halfW
-  const maxCx = Math.min(SCENE_W - margin.right - t.halfW, maxRight - t.halfW)
+  const minCx = minLeft + t.halfW
+  const maxCx = maxRight - t.halfW
   cx = Math.max(minCx, Math.min(maxCx, cx))
 
   if (cottage && treeBlocksCottage(cx, t.halfW, cottage)) {
-    cx = Math.min(cx, cottage.x0 - t.halfW - 6)
-    cx = Math.max(minCx, cx)
+    cx = cottageOnLeft
+      ? Math.max(cx, cottage.x1 + t.halfW + 6)
+      : Math.min(cx, cottage.x0 - t.halfW - 6)
+    cx = Math.max(minCx, Math.min(maxCx, cx))
   }
 
   for (let pass = 0; pass < 6; pass++) {
     const overflowRight = cx + t.halfW - maxRight
-    const overflowLeft = minCx - cx
+    const overflowLeft = minLeft + t.halfW - cx
     if (overflowRight > 0) cx -= overflowRight
     if (overflowLeft > 0) cx += overflowLeft
     if (overflowRight <= 0 && overflowLeft <= 0) break
@@ -254,13 +275,12 @@ function adjustMemoryTreesInPlace(items: TreeLayoutItem[], view: GardenLandscape
       while (pairOverlap(left, right) > 0.5 && guard < 20) {
         guard += 1
         const need = (left.halfW + right.halfW) * CANOPY_GAP_FACTOR
-        const margin = SCENE_MARGIN_X[view]
-        const maxRight = hardCanopyRight(view, cottageKeepOut(view))
+        const { minLeft, maxRight } = openHorizontalBounds(view, cottageKeepOut(view))
         const targetRight = left.x + need
-        const maxCx = Math.min(SCENE_W - margin.right - right.halfW, maxRight - right.halfW)
+        const maxCx = maxRight - right.halfW
         right.x = Math.min(targetRight, maxCx)
         if (right.x - left.x < need - 0.5) {
-          left.x = Math.max(margin.left + left.halfW, right.x - need)
+          left.x = Math.max(minLeft + left.halfW, right.x - need)
         }
         if (right.x - left.x < need - 0.5) {
           shrinkTree(left, 0.96, view)
@@ -284,11 +304,14 @@ interface GroundPlantItem {
  * maintaining natural breathing room and clear touch/pointer targets.
  */
 function separateNonTreePlants(items: GroundPlantItem[], view: GardenLandscapeView): void {
-  if (items.length < 2) return
-  const margin = SCENE_MARGIN_X[view]
+  if (items.length === 0) return
   const cottage = cottageKeepOut(view)
-  const maxRight = Math.min(SCENE_W - margin.right, hardCanopyRight(view, cottage))
-  const minLeft = margin.left
+  const { minLeft, maxRight } = openHorizontalBounds(view, cottage)
+
+  for (const item of items) {
+    item.placement.x = Math.max(minLeft, Math.min(maxRight, item.placement.x))
+  }
+  if (items.length < 2) return
 
   items.sort((a, b) => a.placement.x - b.placement.x || a.id.localeCompare(b.id))
 

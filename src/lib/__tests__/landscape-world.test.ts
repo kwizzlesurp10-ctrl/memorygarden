@@ -9,7 +9,7 @@ import {
   resolvePlantFacing,
 } from '@/lib/garden/landscape-world'
 import { createGardenStarterDecor as buildStarter } from '@/lib/garden/garden-starter-decor'
-import { WORLD_COTTAGE } from '@/lib/garden/landscape-world-layout'
+import { WORLD_COTTAGE, WORLD_DISTANT_TREES, WORLD_PROPS } from '@/lib/garden/landscape-world-layout'
 
 describe('world camera projection', () => {
   const world = { wx: 0.42, wz: 0.48 }
@@ -48,6 +48,39 @@ describe('world camera projection', () => {
     expect(CAMERA_YAW.lakeside).toBeCloseTo(Math.PI / 2)
     expect(CAMERA_YAW.meadow).toBeCloseTo(Math.PI)
     expect(CAMERA_YAW.garden_path).toBeCloseTo((3 * Math.PI) / 2)
+  })
+
+  it('keeps cottage, distant trees, props, and memories inside safe viewport bounds on lakeside, meadow, and garden_path', () => {
+    for (const view of ['lakeside', 'meadow', 'garden_path'] as const) {
+      const cottage = projectWorldToScene(WORLD_COTTAGE, view, { objectYaw: WORLD_COTTAGE.yaw, layer: 'near' })
+      expect(cottage.x).toBeGreaterThanOrEqual(120)
+      expect(cottage.x).toBeLessThanOrEqual(1080)
+      expect(cottage.y).toBeLessThanOrEqual(596)
+
+      for (const tree of WORLD_DISTANT_TREES) {
+        const p = projectWorldToScene(tree, view, { objectYaw: tree.yaw, layer: 'far' })
+        expect(p.x).toBeGreaterThanOrEqual(120)
+        expect(p.x).toBeLessThanOrEqual(1080)
+      }
+
+      for (const prop of WORLD_PROPS) {
+        const p = projectWorldToScene(prop, view, { layer: 'near' })
+        expect(p.x).toBeGreaterThanOrEqual(120)
+        expect(p.x).toBeLessThanOrEqual(1080)
+        expect(p.y).toBeLessThanOrEqual(596)
+      }
+
+      for (const pos of [
+        { x: 100, y: 425 },
+        { x: 1120, y: 465 },
+        { x: 600, y: 445 },
+      ]) {
+        const mp = projectMemoryToSceneWorld(pos, view)
+        expect(mp.x).toBeGreaterThanOrEqual(120)
+        expect(mp.x).toBeLessThanOrEqual(1080)
+        expect(mp.y).toBeLessThanOrEqual(596)
+      }
+    }
   })
 })
 

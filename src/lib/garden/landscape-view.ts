@@ -108,11 +108,23 @@ export function getViewPlantBand(view: GardenLandscapeView): ViewPlantBand {
     case 'pond':
       return { xMin: 100, xMax: SCENE_W - 100, yMin: 432, yMax: 466, landSurfaceY: Math.min(466, landY) }
     case 'lakeside':
-      return { xMin: 90, xMax: SCENE_W - 90, yMin: 428, yMax: landY - 2, landSurfaceY: landY }
+      return {
+        xMin: 120,
+        xMax: SCENE_W - 120,
+        yMin: 422,
+        yMax: Math.min(592, landY - 2),
+        landSurfaceY: Math.min(594, landY),
+      }
     case 'meadow':
-      return { xMin: 72, xMax: SCENE_W - 72, yMin: 418, yMax: landY - 2, landSurfaceY: landY }
+      return {
+        xMin: 120,
+        xMax: SCENE_W - 120,
+        yMin: 416,
+        yMax: Math.min(594, landY - 2),
+        landSurfaceY: Math.min(596, landY),
+      }
     case 'garden_path':
-      return { xMin: 160, xMax: SCENE_W - 48, yMin: 404, yMax: 612, landSurfaceY: 618 }
+      return { xMin: 128, xMax: SCENE_W - 128, yMin: 416, yMax: 588, landSurfaceY: 594 }
     default: {
       const _exhaustive: never = view
       return _exhaustive

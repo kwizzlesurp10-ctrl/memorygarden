@@ -90,7 +90,9 @@ export function buildWorldSceneryItems(
   const shedScale = shedProj.scale * shedDrawScale(shedProj.facing)
   const shedFootprint =
     shedProj.facing === 'front' || shedProj.facing === 'back' ? 54 : 58
-  const shedX = Math.max(shedFootprint * shedScale * 0.58, shedProj.x)
+  const shedMinX = Math.max(view === 'pond' ? 0 : 140, shedFootprint * shedScale * 0.62)
+  const shedMaxX = view === 'pond' ? 1140 : 1060
+  const shedX = Math.min(shedMaxX, Math.max(shedMinX, shedProj.x))
   const meadowScale = view === 'meadow' && shedX > shedProj.x ? shedScale * 0.92 : shedScale
   items.push({
     key: WORLD_COTTAGE.id,

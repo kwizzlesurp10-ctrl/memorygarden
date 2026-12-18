@@ -15,9 +15,9 @@ export const VIEW_FRAME: Record<
   { rxMul: number; rzMul: number; panX: number; skyPanX: number }
 > = {
   pond: { rxMul: 1, rzMul: 1, panX: 0, skyPanX: 0 },
-  lakeside: { rxMul: 1.18, rzMul: 0.88, panX: -72, skyPanX: -28 },
-  meadow: { rxMul: 1.08, rzMul: 1.22, panX: 28, skyPanX: 22 },
-  garden_path: { rxMul: 1.14, rzMul: 1.28, panX: 96, skyPanX: 56 },
+  lakeside: { rxMul: 0.86, rzMul: 0.88, panX: -24, skyPanX: -18 },
+  meadow: { rxMul: 0.86, rzMul: 1.22, panX: 12, skyPanX: 16 },
+  garden_path: { rxMul: 0.86, rzMul: 1.22, panX: 16, skyPanX: 24 },
 }
 
 export type PlantFacing = 'front' | 'right' | 'back' | 'left'
@@ -86,11 +86,29 @@ function plantBand(view: GardenLandscapeView): {
         landSurfaceY: Math.min(456, landY - 10),
       }
     case 'lakeside':
-      return { xMin: 90, xMax: SCENE_W - 90, yMin: 428, yMax: landY - 2, landSurfaceY: landY }
+      return {
+        xMin: 120,
+        xMax: SCENE_W - 120,
+        yMin: 422,
+        yMax: Math.min(592, landY - 2),
+        landSurfaceY: Math.min(594, landY),
+      }
     case 'meadow':
-      return { xMin: 72, xMax: SCENE_W - 72, yMin: 418, yMax: landY - 2, landSurfaceY: landY }
+      return {
+        xMin: 120,
+        xMax: SCENE_W - 120,
+        yMin: 416,
+        yMax: Math.min(594, landY - 2),
+        landSurfaceY: Math.min(596, landY),
+      }
     case 'garden_path':
-      return { xMin: 160, xMax: SCENE_W - 48, yMin: 404, yMax: 612, landSurfaceY: 618 }
+      return {
+        xMin: 128,
+        xMax: SCENE_W - 128,
+        yMin: 416,
+        yMax: 588,
+        landSurfaceY: 594,
+      }
     default: {
       const _exhaustive: never = view
       return _exhaustive
@@ -127,10 +145,11 @@ export function resolvePlantFacing(view: GardenLandscapeView, objectYaw = 0): Pl
   }
 }
 
-function depthScaleFromRz(rz: number, layer: WorldLayer): number {
+function depthScaleFromRz(rz: number, layer: WorldLayer, view: GardenLandscapeView): number {
   const closeness = Math.max(0, Math.min(1, 0.5 - rz))
-  const base = layer === 'far' ? 0.55 : layer === 'near' ? 1.28 : 1
-  return base * (0.72 + closeness * 0.75)
+  const isPond = view === 'pond'
+  const base = layer === 'far' ? 0.55 : layer === 'near' ? (isPond ? 1.28 : 1.12) : 1
+  return base * (0.72 + closeness * (isPond ? 0.75 : 0.54))
 }
 
 export function projectWorldToScene(
@@ -143,6 +162,7 @@ export function projectWorldToScene(
   const yaw = CAMERA_YAW[view]
   const layer = options?.layer ?? 'mid'
   const objectYaw = options?.objectYaw ?? 0
+  const isPond = view === 'pond'
 
   const cx = world.wx - 0.5
   const cz = world.wz - 0.5
@@ -150,13 +170,17 @@ export function projectWorldToScene(
   let rz = (cx * Math.sin(yaw) + cz * Math.cos(yaw)) * frame.rzMul
 
   if (layer === 'far') {
-    rx *= 1.35
+    rx *= isPond ? 1.35 : 0.98
     rz *= 0.55
   } else if (layer === 'near') {
-    rz *= 1.12
+    rz *= isPond ? 1.12 : 0.96
   }
 
-  const x = SCENE_W / 2 + rx * SCENE_W * WORLD_SPAN_X + frame.panX
+  let x = SCENE_W / 2 + rx * SCENE_W * (isPond ? WORLD_SPAN_X : 0.86) + frame.panX
+  if (!isPond) {
+    const edgePad = layer === 'near' ? 18 : 0
+    x = Math.max(band.xMin + edgePad, Math.min(band.xMax - edgePad, x))
+  }
 
   const ySpan = band.landSurfaceY - band.yMin
   const layerLift = layer === 'far' ? 38 : layer === 'near' ? -22 : 0
@@ -174,7 +198,7 @@ export function projectWorldToScene(
 
   const depth = rz * 1000 + y
   const facing = resolvePlantFacing(view, objectYaw)
-  const scale = depthScaleFromRz(rz, layer)
+  const scale = depthScaleFromRz(rz, layer, view)
   const rimFromLeft = Math.cos(yaw - objectYaw) >= 0
 
   return { x, y, depth, facing, scale, rimFromLeft }
