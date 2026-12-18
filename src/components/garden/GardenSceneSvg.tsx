@@ -360,12 +360,19 @@ export const GardenSkyLayer = forwardRef<SVGGElement, GardenSkyLayerProps>(funct
           <stop offset={0.45} stopColor={C.glow} stopOpacity={0.22} />
           <stop offset={1} stopColor={C.sky[C.sky.length - 1]} stopOpacity={0} />
         </linearGradient>
+        <linearGradient id={`auroraA${k}`} x1={0} y1={0} x2={1} y2={0}>
+          <stop offset="0%" stopColor="#34d399" stopOpacity={0} />
+          <stop offset="28%" stopColor="#34d399" stopOpacity={0.42} />
+          <stop offset="56%" stopColor="#38bdf8" stopOpacity={0.34} />
+          <stop offset="82%" stopColor="#a855f7" stopOpacity={0.28} />
+          <stop offset="100%" stopColor="#a855f7" stopOpacity={0} />
+        </linearGradient>
       </defs>
 
       <rect x={-420} width={SCENE_W + 840} height={SCENE_HZ + 4} fill={`url(#sky${k})`} />
       <rect x={-420} width={SCENE_W + 840} height={SCENE_HZ + 4} fill={`url(#horizonBloom${k})`} />
 
-      {/* Subtle Milky Way atmospheric band on starlit nights */}
+      {/* Subtle Milky Way atmospheric band & flowing Aurora Borealis on starlit nights */}
       {(C.starAlpha ?? 0) > 0.25 ? (
         <ellipse
           cx={SCENE_W * 0.56}
@@ -377,6 +384,19 @@ export const GardenSkyLayer = forwardRef<SVGGElement, GardenSkyLayerProps>(funct
           opacity={0.075 * (C.starAlpha ?? 0)}
           style={{ filter: 'blur(26px)' }}
         />
+      ) : null}
+      {(C.starAlpha ?? 0) > 0.45 ? (
+        <g opacity={((C.starAlpha ?? 0) - 0.45) * 1.15} style={{ filter: 'blur(18px)' }}>
+          <path
+            d="M 140 160 Q 380 55 640 120 T 1140 95 L 1140 175 Q 880 215 620 175 T 140 215 Z"
+            fill={`url(#auroraA${k})`}
+          />
+          <path
+            d="M 260 115 Q 520 35 780 95 T 1180 70 L 1180 128 Q 900 160 640 130 T 260 155 Z"
+            fill={`url(#auroraA${k})`}
+            opacity={0.62}
+          />
+        </g>
       ) : null}
 
       <g opacity={C.starAlpha ?? 1}>
@@ -861,6 +881,27 @@ export const GardenMidWaterLayer = forwardRef<SVGGElement, GardenMidWaterLayerPr
             />
           ))}
 
+        {pondGeom.bandWater && (C.starAlpha ?? 0) > 0.16 ? (
+          <g opacity={Math.min(1, ((C.starAlpha ?? 0) - 0.14) * 2.1)}>
+            {[
+              { x: 410, y: waterTopY + Math.min(72, waterDepth * 0.34), sc: 0.92 },
+              { x: 635, y: waterTopY + Math.min(118, waterDepth * 0.54), sc: 1.08 },
+              { x: 960, y: waterTopY + Math.min(64, waterDepth * 0.28), sc: 0.82 },
+            ].map((lt, idx) => (
+              <g key={`flt-${idx}`} transform={`translate(${lt.x} ${lt.y}) scale(${lt.sc})`}>
+                {/* Shimmering lantern reflection in pond water */}
+                <ellipse cx={0} cy={14} rx={18} ry={8} fill={C.glow} opacity={0.24} style={{ filter: 'blur(5px)' }} />
+                <ellipse cx={0} cy={22} rx={9} ry={16} fill={C.fire} opacity={0.14} style={{ filter: 'blur(6px)' }} />
+                {/* Glowing floating lotus dish & warm candle flame */}
+                <ellipse cx={0} cy={3} rx={9.5} ry={3.2} fill={C.sil} opacity={0.85} />
+                <rect x={-4.5} y={-8} width={9} height={10} rx={2.5} fill="#fef3c7" opacity={0.94} />
+                <circle cx={0} cy={-4} r={11} fill={C.glow} opacity={0.32} style={{ filter: 'blur(4px)' }} />
+                <ellipse cx={0} cy={-9.5} rx={2} ry={3.2} fill="#ffcf70" />
+              </g>
+            ))}
+          </g>
+        ) : null}
+
         {pondGeom.bandWater ? (
           <>
             <PlantAt
@@ -958,6 +999,17 @@ export const GardenForegroundLayer = forwardRef<SVGGElement, GardenForegroundLay
         sceneKey={k}
         view={landscapeView}
       />
+      {/* Soft painterly botanical boughs gently framing the upper canvas corners */}
+      <g opacity={0.14} style={{ filter: 'blur(1.5px)' }}>
+        <g fill={C.silSoft}>
+          <ellipse cx={-30} cy={14} rx={68} ry={22} transform="rotate(18 -30 14)" />
+          <ellipse cx={18} cy={40} rx={36} ry={13} transform="rotate(28 18 40)" />
+          <ellipse cx={-48} cy={52} rx={44} ry={15} transform="rotate(34 -48 52)" />
+          <ellipse cx={1230} cy={14} rx={68} ry={22} transform="rotate(-18 1230 14)" />
+          <ellipse cx={1182} cy={42} rx={36} ry={13} transform="rotate(-28 1182 42)" />
+          <ellipse cx={1248} cy={54} rx={44} ry={15} transform="rotate(-34 1248 54)" />
+        </g>
+      </g>
       <g transform={`translate(${VIEW_FRAME[landscapeView].panX * 0.2} 0)`}>
       <path
         d="M 0 606 Q 140 594 262 632"

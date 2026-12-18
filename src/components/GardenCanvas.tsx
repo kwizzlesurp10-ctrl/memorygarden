@@ -44,7 +44,7 @@ import { getPlantOfWeek, hasWeeklySeedForWeek } from '@/lib/garden/plant-of-week
 import { loadShed, saveShed } from '@/lib/garden/shed-storage'
 import { getLocalUser } from '@/lib/local-user'
 import { toast } from 'sonner'
-import { Clock, MoonStars, Sun, SunHorizon } from '@phosphor-icons/react'
+import { Clock, Eye, EyeSlash, MoonStars, Sun, SunHorizon } from '@phosphor-icons/react'
 import { GardenSceneMemoryPlant } from '@/components/garden/GardenSceneMemoryPlant'
 
 const GARDEN_TOD_PRESETS = [
@@ -116,6 +116,7 @@ export function GardenCanvas({
   const [closeupMemoryId, setCloseupMemoryId] = useState<string | null>(null)
   const [shedOpen, setShedOpen] = useState(false)
   const [dockPanelOpen, setDockPanelOpen] = useState(false)
+  const [zenMode, setZenMode] = useState(false)
   const [draggingMemory, _setDraggingMemory] = useState<string | null>(null)
   const [shedData, setShedData] = useState<StorageShedData>(() => loadShed(userId))
 
@@ -432,7 +433,7 @@ export function GardenCanvas({
       ) : null}
       {mood && <WeatherEffects mood={mood} season={season} />}
 
-      {onLandscapeViewChange ? (
+      {onLandscapeViewChange && !zenMode ? (
         <GardenViewPicker
           className="absolute left-3 top-3 z-40 max-w-[min(100%,calc(100%-5.5rem))] sm:max-w-[min(100%,420px)]"
           value={landscapeView}
@@ -673,6 +674,15 @@ export function GardenCanvas({
               <Clock size={12} />
             </button>
           ) : null}
+          <button
+            type="button"
+            onClick={() => setZenMode((z) => !z)}
+            title={zenMode ? 'Show garden controls' : 'Zen mode (hide overlays)'}
+            aria-label={zenMode ? 'Show garden controls' : 'Zen mode'}
+            className="flex items-center rounded-full px-2 py-1 text-[11px] text-[#f0e7da]/72 hover:text-[#fff8ee] hover:bg-white/10 transition-colors"
+          >
+            {zenMode ? <Eye size={12} /> : <EyeSlash size={12} />}
+          </button>
         </div>
       ) : null}
 

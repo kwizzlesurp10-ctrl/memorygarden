@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import type { ArtStyle, GardenGiftType, GardenStreak, Memory, Season } from '@/lib/types'
-import { todPalette, realClockTod } from '@/lib/garden/day-night'
+import { todPalette, realClockTod, todToDayPeriod } from '@/lib/garden/day-night'
 import { useReducedMotion } from '@/hooks/useReducedMotion'
 import type { PlayerState, WorldPlant } from '@/lib/open-world/types'
 import { layoutGardenWorld } from '@/lib/open-world/layout'
@@ -52,7 +52,9 @@ import {
   TREE_YOUNG_ELDER_CAMERA_POSE,
 } from '@/lib/open-world/stage-capture-layout'
 import { OpenWorldEngine } from './engine'
-import { OpenWorldHud } from './OpenWorldHud'
+import { OpenWorldHud, type ScenicBookmarkId } from './OpenWorldHud'
+import type { WalkWeatherMode } from './enhancements'
+import { GardenAmbientEngine, ambientParamsFromGarden } from '@/lib/ambient-garden-engine'
 
 export interface OpenWorldGardenProps {
   memories: Memory[]
@@ -93,6 +95,10 @@ export function OpenWorldGarden({
   const [failed, setFailed] = useState(false)
   const [todOverride, setTodOverride] = useState<number | null>(null)
   const [guidedStroll, setGuidedStroll] = useState(false)
+  const [weatherMode, setWeatherMode] = useState<WalkWeatherMode>('clear')
+  const [soundEnabled, setSoundEnabled] = useState(false)
+  const currentTodRef = useRef<number>(walkCaptureTod() ?? realClockTod())
+  const ambientEngineRef = useRef<GardenAmbientEngine | null>(null)
   const [coarse, setCoarse] = useState(() =>
     typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches,
   )
@@ -395,15 +401,70 @@ export function OpenWorldGarden({
   }, [plantArtStyle])
 
   useEffect(() => {
+    const targetHour = todOverride ?? walkCaptureTod() ?? realClockTod()
+    // Smoothly crossfade time-of-day when user selects a mood preset
+    if (todOverride !== null && !reducedMotion) {
+      const startHour = currentTodRef.current
+      let delta = targetHour - startHour
+      if (delta > 12) delta -= 24
+      if (delta < -12) delta += 24
+      const durationMs = 1100
+      const startTs = performance.now()
+      let rafId = 0
+      const step = (now: number) => {
+        const t = Math.min(1, (now - startTs) / durationMs)
+        const ease = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2
+        const h = ((startHour + delta * ease) % 24 + 24) % 24
+        currentTodRef.current = h
+        engineRef.current?.setPalette(todPalette(h, season))
+        if (t < 1) {
+          rafId = requestAnimationFrame(step)
+        }
+      }
+      rafId = requestAnimationFrame(step)
+      return () => cancelAnimationFrame(rafId)
+    }
+
     const syncPalette = () => {
       const hour = todOverride ?? walkCaptureTod() ?? realClockTod()
+      currentTodRef.current = hour
       engineRef.current?.setPalette(todPalette(hour, season))
     }
     syncPalette()
     if (todOverride !== null) return
     const id = window.setInterval(syncPalette, 4000)
     return () => window.clearInterval(id)
-  }, [season, todOverride])
+  }, [season, todOverride, reducedMotion])
+
+  useEffect(() => {
+    engineRef.current?.setWeatherMode(weatherMode)
+  }, [weatherMode])
+
+  useEffect(() => {
+    if (!soundEnabled) {
+      ambientEngineRef.current?.stop()
+      return
+    }
+    if (!ambientEngineRef.current) {
+      ambientEngineRef.current = new GardenAmbientEngine()
+    }
+    const hour = todOverride ?? realClockTod()
+    const period = todToDayPeriod(hour)
+    const params = ambientParamsFromGarden(
+      season,
+      period,
+      weatherMode === 'rain' ? 'rain' : 'sunny',
+      memories.length,
+    )
+    void ambientEngineRef.current.start(params)
+  }, [soundEnabled, season, todOverride, weatherMode, memories.length])
+
+  useEffect(() => {
+    return () => {
+      ambientEngineRef.current?.dispose()
+      ambientEngineRef.current = null
+    }
+  }, [])
 
   const handleToggleGuidedStroll = useCallback(() => {
     setGuidedStroll((prev) => {
@@ -411,6 +472,21 @@ export function OpenWorldGarden({
       engineRef.current?.setGuidedStroll(next)
       return next
     })
+  }, [])
+
+  const handleSelectBookmark = useCallback((id: ScenicBookmarkId) => {
+    setGuidedStroll(false)
+    if (id === 'pergola') {
+      engineRef.current?.glideToPose({ x: 0.4, z: 34.8, yaw: 0.04, pitch: -0.04 })
+    } else if (id === 'pond') {
+      engineRef.current?.glideToPose({ x: 5.8, z: 3.4, yaw: 0.64, pitch: -0.14 })
+    } else {
+      engineRef.current?.glideToPose({ x: 0.0, z: -13.4, yaw: 0.0, pitch: 0.02 })
+    }
+  }, [])
+
+  const handleCycleWeather = useCallback(() => {
+    setWeatherMode((prev) => (prev === 'clear' ? 'rain' : 'clear'))
   }, [])
 
   const handleCapturePostcard = useCallback(() => {
@@ -536,6 +612,9 @@ export function OpenWorldGarden({
             if (e.currentTarget.hasPointerCapture(e.pointerId)) {
               e.currentTarget.releasePointerCapture(e.pointerId)
             }
+            if (!pointerDragged.current && !locked) {
+              engineRef.current?.handleCanvasClick(e.clientX, e.clientY)
+            }
           }
         }}
         onPointerCancel={() => {
@@ -574,6 +653,11 @@ export function OpenWorldGarden({
         guidedStroll={guidedStroll}
         onToggleGuidedStroll={handleToggleGuidedStroll}
         onCapturePostcard={handleCapturePostcard}
+        onSelectBookmark={handleSelectBookmark}
+        weatherMode={weatherMode}
+        onCycleWeather={handleCycleWeather}
+        soundEnabled={soundEnabled}
+        onToggleSound={() => setSoundEnabled((s) => !s)}
       />
     </div>
   )

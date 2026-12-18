@@ -433,72 +433,71 @@ export function createReflectiveWaterMaterial(
         float normR = dist / max(0.001, organicR);
         if (normR > 1.02) discard;
 
-        // Analytical normal via finite differences — crisp shimmering ripples
+        // Analytical normal via finite differences — crisp shimmering liquid ripples
         float eps = 0.055;
         float hC = waveHeight(vWorldPos.xz, uTime);
         float hX = waveHeight(vWorldPos.xz + vec2(eps, 0.0), uTime);
         float hZ = waveHeight(vWorldPos.xz + vec2(0.0, eps), uTime);
-        vec3 N = normalize(vec3((hC - hX) * 0.58, 1.0, (hC - hZ) * 0.58));
+        vec3 N = normalize(vec3((hC - hX) * 0.72, 1.0, (hC - hZ) * 0.72));
 
         vec3 V = normalize(cameraPosition - vWorldPos);
         float NoV = max(dot(N, V), 0.0);
-        float fresnel = 0.08 + 0.62 * pow(1.0 - NoV, 2.8);
+        float fresnel = 0.06 + 0.44 * pow(1.0 - NoV, 3.0);
 
-        // Rich jewel-toned pond depth gradient
-        float depthFactor = smoothstep(1.0, 0.16, normR);
-        vec3 richShallow = mix(uShallowColor, vec3(0.14, 0.42, 0.48), 0.35);
-        vec3 richDeep = mix(uDeepColor, vec3(0.04, 0.11, 0.2), 0.45);
-        vec3 waterBody = mix(richShallow, richDeep, depthFactor * 0.9);
+        // Deep crystal-clear jewel-toned liquid glass (lets swimming koi shine through!)
+        float depthFactor = smoothstep(1.0, 0.14, normR);
+        vec3 richShallow = mix(uShallowColor * 0.65, vec3(0.08, 0.34, 0.38), 0.55);
+        vec3 richDeep = mix(uDeepColor * 0.55, vec3(0.02, 0.08, 0.16), 0.62);
+        vec3 waterBody = mix(richShallow, richDeep, depthFactor * 0.92);
 
-        // Animated underwater caustics in shallow margin
+        // Animated underwater caustics shimmering gently on shallow floor
         float causticA = sin(vWorldPos.x * 4.4 + uTime * 1.4 + cos(vWorldPos.z * 3.9 - uTime * 1.1));
         float causticB = cos(vWorldPos.z * 4.8 - uTime * 1.2 + sin(vWorldPos.x * 3.5 + uTime * 0.9));
-        float caustics = pow(max(0.0, (causticA * causticB) * 0.5 + 0.5), 3.2);
-        waterBody += uRippleColor * caustics * (1.0 - depthFactor * 0.55) * (0.28 - uStarAlpha * 0.1);
+        float caustics = pow(max(0.0, (causticA * causticB) * 0.5 + 0.5), 3.6);
+        waterBody += uRippleColor * caustics * (1.0 - depthFactor * 0.65) * (0.18 - uStarAlpha * 0.06);
 
-        // Mirrored sky reflection (rich sky dome color, never washed-out cream)
+        // Controlled sky reflection so water stays rich dark mirror, never washed-out white
         vec3 R = reflect(-V, N);
         float reflElev = clamp(R.y, 0.0, 1.0);
-        vec3 skyRefl = mix(uSkyHorizon * 0.68, uSkyTop * 0.85, smoothstep(0.0, 0.45, reflElev));
-        // Subtle wave-band glint modulation on reflected sky
-        float waveGlint = smoothstep(-0.3, 0.45, hC);
-        vec3 col = mix(waterBody, skyRefl * (0.85 + 0.25 * waveGlint), clamp(fresnel, 0.12, 0.68));
+        vec3 skyRefl = mix(uSkyHorizon * 0.42, uSkyTop * 0.72, smoothstep(0.0, 0.42, reflElev));
+        float waveGlint = smoothstep(-0.25, 0.5, hC);
+        vec3 col = mix(waterBody, skyRefl * (0.78 + 0.32 * waveGlint), clamp(fresnel, 0.08, 0.48));
 
         // Sun / Moon dancing specular sparkle path on ripples
         if (uSunIntensity > 0.01) {
           vec3 L = normalize(uSunDir);
           vec3 H = normalize(L + V);
-          float specBroad = pow(max(dot(N, H), 0.0), 38.0) * 0.36;
-          float specSparkle = pow(max(dot(N, H), 0.0), 220.0) * 1.75;
+          float specBroad = pow(max(dot(N, H), 0.0), 48.0) * 0.24;
+          float specSparkle = pow(max(dot(N, H), 0.0), 260.0) * 1.35;
           col += uSunColor * (specBroad + specSparkle) * uSunIntensity;
         }
         if (uMoonIntensity > 0.01) {
           vec3 L = normalize(uMoonDir);
           vec3 H = normalize(L + V);
-          float specMoon = pow(max(dot(N, H), 0.0), 54.0) * 0.38 + pow(max(dot(N, H), 0.0), 200.0) * 1.35;
-          col += vec3(0.75, 0.9, 1.0) * specMoon * uMoonIntensity;
+          float specMoon = pow(max(dot(N, H), 0.0), 68.0) * 0.26 + pow(max(dot(N, H), 0.0), 240.0) * 1.15;
+          col += vec3(0.7, 0.88, 1.0) * specMoon * uMoonIntensity;
         }
 
-        // Warm golden shimmer pools around the 4 floating candle boats
+        // Warm golden candlelight shimmer pools around the 4 floating candle boats
         vec2 c1 = uPondCenter + vec2(cos(0.5), sin(0.5)) * (uPondRadius * 0.45);
         vec2 c2 = uPondCenter + vec2(cos(2.1), sin(2.1)) * (uPondRadius * 0.65);
         vec2 c3 = uPondCenter + vec2(cos(3.7), sin(3.7)) * (uPondRadius * 0.35);
         vec2 c4 = uPondCenter + vec2(cos(4.9), sin(4.9)) * (uPondRadius * 0.72);
         float candleGlow =
-          exp(-length(vWorldPos.xz - c1) * 1.65) +
-          exp(-length(vWorldPos.xz - c2) * 1.65) +
-          exp(-length(vWorldPos.xz - c3) * 1.65) +
-          exp(-length(vWorldPos.xz - c4) * 1.65);
+          exp(-length(vWorldPos.xz - c1) * 1.95) +
+          exp(-length(vWorldPos.xz - c2) * 1.95) +
+          exp(-length(vWorldPos.xz - c3) * 1.95) +
+          exp(-length(vWorldPos.xz - c4) * 1.95);
         float flicker = 0.88 + 0.12 * sin(uTime * 5.2 + vWorldPos.x * 2.0);
-        col += vec3(1.0, 0.76, 0.38) * candleGlow * (0.28 + uStarAlpha * 0.58) * flicker;
+        col += vec3(1.0, 0.72, 0.34) * candleGlow * (0.2 + uStarAlpha * 0.48) * flicker;
 
         // Delicate shoreline lapping shimmer
-        float edgeWave = sin(angle * 12.0 + uTime * 1.7) * 0.016;
-        float foamBand = smoothstep(0.89 + edgeWave, 0.96 + edgeWave, normR) * (1.0 - smoothstep(0.97, 1.02, normR));
-        col = mix(col, mix(uRippleColor, vec3(0.92, 0.96, 1.0), 0.4), foamBand * 0.35);
+        float edgeWave = sin(angle * 12.0 + uTime * 1.7) * 0.015;
+        float foamBand = smoothstep(0.91 + edgeWave, 0.97 + edgeWave, normR) * (1.0 - smoothstep(0.975, 1.02, normR));
+        col = mix(col, mix(uRippleColor, vec3(0.9, 0.96, 1.0), 0.35), foamBand * 0.28);
 
-        // Soft feathered transparency at organic shoreline
-        float alpha = smoothstep(1.02, 0.85, normR) * mix(0.95, 0.88, depthFactor * 0.35);
+        // Translucent liquid glass so koi fish underneath remain clearly visible
+        float alpha = smoothstep(1.02, 0.86, normR) * mix(0.84, 0.74, depthFactor * 0.35);
         gl_FragColor = vec4(col, alpha);
       }
     `,

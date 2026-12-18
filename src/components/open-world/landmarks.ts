@@ -88,6 +88,10 @@ export function buildMeadowGrassAndWildflowers(
   const color = new THREE.Color()
   const spanX = (world.bounds.maxX - world.bounds.minX) * 0.48
   const spanZ = (world.bounds.maxZ - world.bounds.minZ) * 0.48
+  const deckAngle = 1.18
+  const deckR = world.pond.radius + 0.55
+  const deckX = world.pond.x + Math.cos(deckAngle) * deckR
+  const deckZ = world.pond.z + Math.sin(deckAngle) * deckR
 
   let placed = 0
   let attempts = 0
@@ -98,6 +102,7 @@ export function buildMeadowGrassAndWildflowers(
 
     const pondD = Math.hypot(x - world.pond.x, z - world.pond.z)
     if (pondD < world.pond.radius + 0.35) continue
+    if (Math.hypot(x - deckX, z - deckZ) < 2.35) continue
 
     const scCenter = world.sanctuaryCircle ?? { x: 0, z: -25, radius: 7 }
     const scD = Math.hypot(x - scCenter.x, z - scCenter.z)
@@ -162,6 +167,7 @@ export function buildMeadowGrassAndWildflowers(
     const z = (rng() * 2 - 1) * (spanZ * 0.92)
     const pondD = Math.hypot(x - world.pond.x, z - world.pond.z)
     if (pondD < world.pond.radius + 0.55) continue
+    if (Math.hypot(x - deckX, z - deckZ) < 2.45) continue
     const scCenter = world.sanctuaryCircle ?? { x: 0, z: -25, radius: 7 }
     if (Math.hypot(x - scCenter.x, z - scCenter.z) < 2.2) continue
     const pathD = minDistanceToPaths(x, z, world.paths)
@@ -700,14 +706,35 @@ export function buildOrnatePergola(
       post.castShadow = true
       group.add(post)
 
-      // Delicate sunlit emerald climbing ivy tendrils wrapping gracefully up the posts
-      for (let iv = 0; iv < 14; iv++) {
-        const ang = iv * 0.85 + sx * 1.3
+      // Helical climbing vine stem spiraling organically up each timber post with delicate leaves
+      const vinePts: THREE.Vector3[] = []
+      const turns = 2.6
+      const steps = 20
+      for (let s = 0; s <= steps; s++) {
+        const frac = s / steps
+        const ang = frac * Math.PI * 2 * turns + sx * 1.1 + sz * 0.7
+        const vr = 0.125
+        vinePts.push(new THREE.Vector3(px + Math.cos(ang) * vr, 0.28 + frac * (archH - 0.35), pz + Math.sin(ang) * vr))
+      }
+      const vineCurve = new THREE.CatmullRomCurve3(vinePts)
+      const vineStem = new THREE.Mesh(track(new THREE.TubeGeometry(vineCurve, 24, 0.022, 5, false)), vineLeafMat)
+      group.add(vineStem)
+
+      for (let iv = 1; iv < 18; iv++) {
+        const frac = iv / 18
+        const pt = vineCurve.getPointAt(frac)
+        const ang = frac * Math.PI * 2 * turns + sx * 1.1
         const leaf = new THREE.Mesh(leafGeo, vineLeafMat)
-        leaf.position.set(px + Math.cos(ang) * 0.125, 0.42 + iv * 0.19, pz + Math.sin(ang) * 0.125)
-        leaf.rotation.set(rng() * 0.6, ang, rng() * 0.6)
-        leaf.scale.set(0.75 + rng() * 0.55, 0.42 + rng() * 0.28, 0.95 + rng() * 0.45)
+        leaf.position.set(pt.x + Math.cos(ang) * 0.04, pt.y, pt.z + Math.sin(ang) * 0.04)
+        leaf.rotation.set((rng() - 0.5) * 0.7, ang, (rng() - 0.5) * 0.7)
+        leaf.scale.set(0.58 + rng() * 0.35, 0.26 + rng() * 0.18, 0.72 + rng() * 0.35)
         group.add(leaf)
+        if (iv % 4 === 0) {
+          const bud = new THREE.Mesh(blossomPuffGeo, iv % 8 === 0 ? wisteriaBlushMat : wisteriaMat)
+          bud.position.set(pt.x + Math.cos(ang) * 0.07, pt.y - 0.04, pt.z + Math.sin(ang) * 0.07)
+          bud.scale.setScalar(0.52)
+          group.add(bud)
+        }
       }
     }
   }

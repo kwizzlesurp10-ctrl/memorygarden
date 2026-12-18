@@ -27,6 +27,7 @@ import { WALK_SYNTHETIC_POND } from '@/lib/open-world/walk-pond-capture'
 import type { Cc0ModelId } from '@/lib/open-world/cc0-catalog'
 import { Cc0SceneryLayer, defaultCc0GardenSeed } from './cc0-scenery'
 import { GardenAtmosphereLayer, getSoftHaloTexture, guidedStrollPose } from './atmosphere'
+import type { WalkWeatherMode } from './enhancements'
 import { playWaterSfx } from '@/lib/water-sound'
 import {
   computeGardenSceneryCloseupPose,
@@ -99,6 +100,22 @@ export class OpenWorldEngine {
   private bloomPass: UnrealBloomPass | null = null
   private guidedStroll = false
   private guidedStrollSec = 0
+  private glide: {
+    startX: number
+    startY: number
+    startZ: number
+    startYaw: number
+    startPitch: number
+    targetX: number
+    targetY: number
+    targetZ: number
+    targetYaw: number
+    targetPitch: number
+    elapsed: number
+    duration: number
+  } | null = null
+  private weatherMode: WalkWeatherMode = 'clear'
+  private readonly raycaster = new THREE.Raycaster()
   private skyBackdropTex: THREE.CanvasTexture | null = null
   private captureBackdrop = false
   private soloCapturePlantId: string | null = null
@@ -283,12 +300,78 @@ export class OpenWorldEngine {
   setGuidedStroll(active: boolean): void {
     this.guidedStroll = active
     if (active) {
+      this.glide = null
       this.exitLock()
     }
   }
 
   isGuidedStroll(): boolean {
     return this.guidedStroll
+  }
+
+  glideToPose(
+    target: { x: number; z: number; yaw: number; pitch: number; y?: number },
+    durationSec = 1.35,
+  ): void {
+    this.guidedStroll = false
+    if (this.reducedMotion || durationSec <= 0.05) {
+      this.glide = null
+      this.setPlayerPose(target.x, target.z, target.yaw, target.pitch, target.y ?? EYE_HEIGHT)
+      return
+    }
+    this.glide = {
+      startX: this.player.x,
+      startY: this.player.y,
+      startZ: this.player.z,
+      startYaw: this.player.yaw,
+      startPitch: this.player.pitch,
+      targetX: target.x,
+      targetY: target.y ?? EYE_HEIGHT,
+      targetZ: target.z,
+      targetYaw: target.yaw,
+      targetPitch: target.pitch,
+      elapsed: 0,
+      duration: durationSec,
+    }
+  }
+
+  setWeatherMode(mode: WalkWeatherMode): void {
+    this.weatherMode = mode
+    this.terrain?.setWeatherMode?.(mode)
+  }
+
+  handleCanvasClick(clientX: number, clientY: number): void {
+    if (this.failed || this.paused) return
+    const rect = this.canvas.getBoundingClientRect()
+    if (rect.width <= 0 || rect.height <= 0) return
+    const ndcX = ((clientX - rect.left) / rect.width) * 2 - 1
+    const ndcY = -((clientY - rect.top) / rect.height) * 2 + 1
+    this.raycaster.setFromCamera(new THREE.Vector2(ndcX, ndcY), this.camera)
+
+    // 1. Check direct click on a 3D memory plant
+    const plantHits = this.raycaster.intersectObjects(this.plantsRoot.children, true)
+    if (plantHits.length > 0 && plantHits[0].distance < 18) {
+      let node: THREE.Object3D | null = plantHits[0].object
+      while (node && node !== this.plantsRoot) {
+        const memId = node.userData?.memoryId as string | undefined
+        if (memId) {
+          const wp = this.world.plants.find((p) => p.id === memId)
+          if (wp && !wp.isSleepingSeed) {
+            this.hooks.onInteract(wp)
+            return
+          }
+        }
+        node = node.parent
+      }
+    }
+
+    // 2. Check click on the koi pond for a gentle chime
+    if (this.terrain?.water) {
+      const waterHits = this.raycaster.intersectObject(this.terrain.water, false)
+      if (waterHits.length > 0 && waterHits[0].distance < 22) {
+        playWaterSfx({ pitch: 1.28, volume: 0.24 })
+      }
+    }
   }
 
   capturePostcardDataUrl(): string | null {
@@ -1628,10 +1711,29 @@ export class OpenWorldEngine {
         Math.abs(motion.forward) > 0.05 ||
         Math.abs(motion.strafe) > 0.05 ||
         Math.abs(motion.turn) > 0.05
-      if (this.guidedStroll && userMoved) {
+      if (userMoved) {
         this.guidedStroll = false
+        this.glide = null
       }
-      if (this.guidedStroll && !this.reducedMotion) {
+      if (this.glide) {
+        this.glide.elapsed += dt
+        const rawT = Math.min(1, this.glide.elapsed / Math.max(0.01, this.glide.duration))
+        // Smooth cubic ease-in-out
+        const ease = rawT < 0.5 ? 4 * rawT * rawT * rawT : 1 - Math.pow(-2 * rawT + 2, 3) / 2
+        let dYaw = this.glide.targetYaw - this.glide.startYaw
+        while (dYaw > Math.PI) dYaw -= Math.PI * 2
+        while (dYaw < -Math.PI) dYaw += Math.PI * 2
+        this.player = {
+          ...this.player,
+          x: this.glide.startX + (this.glide.targetX - this.glide.startX) * ease,
+          y: this.glide.startY + (this.glide.targetY - this.glide.startY) * ease,
+          z: this.glide.startZ + (this.glide.targetZ - this.glide.startZ) * ease,
+          yaw: this.glide.startYaw + dYaw * ease,
+          pitch: this.glide.startPitch + (this.glide.targetPitch - this.glide.startPitch) * ease,
+          bob: 0,
+        }
+        if (rawT >= 1) this.glide = null
+      } else if (this.guidedStroll && !this.reducedMotion) {
         this.guidedStrollSec += dt
         const pose = guidedStrollPose(this.guidedStrollSec, this.world)
         this.player = {
@@ -1741,6 +1843,7 @@ export class OpenWorldEngine {
     }
     const minecraftMode = this.plantArtStyle === 'pixel-art'
     this.terrain = buildTerrain(this.world, this.palette, this.reducedMotion, minecraftMode)
+    this.terrain.setWeatherMode?.(this.weatherMode)
     this.scene.add(this.terrain.root)
     if (minecraftMode && this.terrain.surfaceY) {
       setWalkSurfaceHeightSampler(this.terrain.surfaceY)

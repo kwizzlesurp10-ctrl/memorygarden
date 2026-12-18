@@ -87,6 +87,7 @@ export class Cc0SceneryLayer {
       retintCc0Object(t.group, palette)
     }
     for (const mesh of this.instanced.values()) {
+      retintCc0Object(mesh, palette)
       const mat = mesh.material
       if (mat instanceof THREE.Material) mat.needsUpdate = true
     }
@@ -184,13 +185,17 @@ export class Cc0SceneryLayer {
       if (def.instancing && items.length > 1 && meshCount === 1) {
         let geo: THREE.BufferGeometry | null = null
         const mat = new THREE.MeshToonMaterial({ color: 0xffffff })
+        template.group.updateMatrixWorld(true)
         template.group.traverse((c) => {
           if (c instanceof THREE.Mesh && !geo) {
-            geo = c.geometry.clone()
+            const cloned = c.geometry.clone()
+            cloned.applyMatrix4(c.matrixWorld)
+            geo = cloned
             const sm = c.material
             const first = Array.isArray(sm) ? sm[0] : sm
             if (first instanceof THREE.MeshToonMaterial) {
               mat.copy(first)
+              mat.userData = { ...first.userData }
             }
           }
         })

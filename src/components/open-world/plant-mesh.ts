@@ -12,6 +12,7 @@ const geo = {
   stem: new THREE.CylinderGeometry(1, 1, 1, 8),
   stemTaper: new THREE.CylinderGeometry(0.65, 1, 1, 8),
   blob: new THREE.IcosahedronGeometry(1, 0),
+  canopyPuff: new THREE.IcosahedronGeometry(1, 2),
   lump: new THREE.SphereGeometry(1, 8, 6),
   sphere: new THREE.SphereGeometry(1, 12, 10),
   cone: new THREE.ConeGeometry(1, 1, 8),
@@ -68,7 +69,7 @@ function addTreeCanopyBlobs(
 
   if (stageIndex === 3 || stageIndex === 4) {
     for (const side of [-1, 1] as const) {
-      const puff = new THREE.Mesh(geo.blob, side < 0 ? leafAltMat : leafMat)
+      const puff = new THREE.Mesh(geo.canopyPuff, side < 0 ? leafAltMat : leafMat)
       const rr = canopyRadius * (0.38 + rng() * 0.06)
       puff.scale.set(rr, rr * 0.82, rr * 0.92)
       puff.position.set(
@@ -85,13 +86,13 @@ function addTreeCanopyBlobs(
   const domeCenterY = canopyY - canopyRadius * 0.05
   const coreSurface = canopyRadius * 0.3
 
-  const core = new THREE.Mesh(geo.lump, leafMat)
+  const core = new THREE.Mesh(geo.canopyPuff, leafMat)
   core.scale.set(canopyRadius * 0.6, canopyRadius * 0.48, canopyRadius * 0.58)
   core.position.set(0, domeCenterY, 0)
   core.castShadow = true
   g.add(core)
 
-  const trunkPad = new THREE.Mesh(geo.lump, leafAltMat)
+  const trunkPad = new THREE.Mesh(geo.canopyPuff, leafAltMat)
   trunkPad.scale.set(canopyRadius * 0.36, canopyRadius * 0.26, canopyRadius * 0.32)
   trunkPad.position.set(0, trunkCapY + canopyRadius * 0.02, 0)
   g.add(trunkPad)
@@ -116,14 +117,14 @@ function addTreeCanopyBlobs(
     const highlightLump = topBand && j >= lumpCount - 5
     const bodyMat = highlightLump ? leafHighlightMat : j % 2 === 0 ? leafMat : leafAltMat
 
-    const body = new THREE.Mesh(geo.blob, bodyMat)
+    const body = new THREE.Mesh(geo.canopyPuff, bodyMat)
     body.scale.set(rr * 1.02, rr * 0.88, rr * 0.98)
     body.position.set(px, py, pz)
     body.castShadow = true
     g.add(body)
 
     if (highlightLump) {
-      const cap = new THREE.Mesh(geo.blob, leafHighlightMat)
+      const cap = new THREE.Mesh(geo.canopyPuff, leafHighlightMat)
       const capR = rr * 0.42
       cap.scale.set(capR, capR * 0.58, capR * 0.85)
       cap.position.set(px, py + rr * 0.18, pz)
@@ -136,7 +137,7 @@ function addTreeCanopyBlobs(
   const topCount = Math.min(4, lumpTops.length)
   const topLumps = [...lumpTops].sort((a, b) => b.y - a.y).slice(0, topCount)
   for (const lump of topLumps) {
-    const dab = new THREE.Mesh(geo.blob, leafHighlightMat)
+    const dab = new THREE.Mesh(geo.canopyPuff, leafHighlightMat)
     const r = lump.rr * 0.22
     dab.scale.set(r * 1.05, r * 0.7, r)
     dab.position.set(lump.x, lump.y + lump.rr * 0.12, lump.z)
@@ -682,21 +683,23 @@ export function createPlantGroup(
     emissive: recipe.kind === 'tree' ? '#6b4a32' : stemColor,
     emissiveIntensity: trunkEmissive,
   })
-  const leafEmissive = Math.max(0.32, recipe.emissiveIntensity * 0.95)
+  const leafEmissive = recipe.kind === 'tree'
+    ? Math.min(0.14, recipe.emissiveIntensity * 0.45)
+    : Math.max(0.32, recipe.emissiveIntensity * 0.95)
   const leafMat = mat(recipe.foliage, {
     emissive: recipe.foliage,
     emissiveIntensity: leafEmissive,
-    roughness: 0.52,
+    roughness: recipe.kind === 'tree' ? 0.78 : 0.52,
   })
   const leafAltMat = mat(recipe.foliageAlt, {
     emissive: recipe.foliageAlt,
     emissiveIntensity: leafEmissive * 0.82,
-    roughness: 0.54,
+    roughness: recipe.kind === 'tree' ? 0.8 : 0.54,
   })
   const leafHighlightMat = mat(recipe.foliageHighlight, {
     emissive: recipe.foliageHighlight,
-    emissiveIntensity: Math.max(leafEmissive * 1.05, 0.48),
-    roughness: recipe.kind === 'tree' ? 0.84 : 0.44,
+    emissiveIntensity: recipe.kind === 'tree' ? Math.min(0.16, leafEmissive * 1.15) : Math.max(leafEmissive * 1.05, 0.48),
+    roughness: recipe.kind === 'tree' ? 0.82 : 0.44,
     metalness: 0.02,
   })
   if (recipe.kind === 'flower') {
@@ -792,20 +795,22 @@ export function createPlantGroup(
     }
   }
 
-  // Aura Ring for mature/elder, hybrid, or eternal plants
+  // Delicate luminous fairy-ring aura hugging mature/elder, hybrid, or eternal plant bases
   if (isAdvanced || isEternal) {
     const auraColor = isEternal ? '#fbbf24' : recipe.bloom
     const auraEmissive = isEternal ? '#f59e0b' : recipe.emissive
     const auraMat = mat(auraColor, {
       emissive: auraEmissive,
-      emissiveIntensity: isEternal ? 0.65 : 0.45,
+      emissiveIntensity: isEternal ? 0.55 : 0.35,
       transparent: true,
-      opacity: isEternal ? 0.6 : 0.45,
+      opacity: isEternal ? 0.34 : 0.22,
     })
+    auraMat.depthWrite = false
     const aura = new THREE.Mesh(geo.ring, auraMat)
     aura.rotation.x = -Math.PI / 2
-    aura.scale.setScalar(Math.max(0.4, recipe.canopyRadius * (isEternal ? 1.5 : 1.35)))
-    aura.position.y = 0.015
+    const auraRadius = Math.min(1.05, Math.max(0.38, recipe.canopyRadius * (isEternal ? 0.72 : 0.58)))
+    aura.scale.setScalar(auraRadius)
+    aura.position.y = 0.018
     g.add(aura)
   }
 

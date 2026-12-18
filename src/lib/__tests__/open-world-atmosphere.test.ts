@@ -16,6 +16,13 @@ import {
   updateWindGrassUniforms,
 } from '@/components/open-world/shaders'
 import { guidedStrollPose } from '@/components/open-world/atmosphere'
+import {
+  buildAnimatedKoiSchool,
+  buildFairyLightGarlands,
+  buildPondViewingDeck,
+  buildWeatherRainSystem,
+  buildWoodlandPerimeter,
+} from '@/components/open-world/enhancements'
 import { buildSeededPlant } from '@/components/plants/seeded-builders'
 import { gardenRng } from '@/lib/garden/prng'
 
@@ -107,5 +114,40 @@ describe('open-world atmospheric shaders & guided stroll', () => {
       expect(Array.isArray(nodes)).toBe(true)
       expect(nodes.length).toBeGreaterThan(0)
     }
+  })
+
+  it('builds and animates Wave 2 woodland perimeter, koi school, viewing deck, fairy garlands & rain', () => {
+    const world = layoutGardenWorld([])
+    const dayPal = todPalette(17.6, 'summer')
+    const nightPal = todPalette(22.4, 'summer')
+    const root = new THREE.Group()
+    const disposables: { dispose: () => void }[] = []
+    const track = <T extends { dispose: () => void }>(obj: T): T => {
+      disposables.push(obj)
+      return obj
+    }
+    const woodMat = track(new THREE.MeshStandardMaterial({ color: '#6b4f3a' }))
+    const stoneMat = track(new THREE.MeshStandardMaterial({ color: '#8a8278' }))
+
+    const woodland = buildWoodlandPerimeter(world, dayPal, root, track)
+    const koi = buildAnimatedKoiSchool(world, root, track)
+    const deck = buildPondViewingDeck(world, woodMat, stoneMat, dayPal, root, track)
+    const garlands = buildFairyLightGarlands(world, dayPal, root, track)
+    const rain = buildWeatherRainSystem(root, track)
+
+    expect(root.children.length).toBeGreaterThan(10)
+
+    // Exercise animation ticks & palette recoloring without throwing
+    koi.tick(2.4)
+    garlands.tick(2.4)
+    rain.setVisible(true)
+    rain.tick(0.016)
+    rain.setVisible(false)
+
+    woodland.recolor(nightPal)
+    deck.recolor(nightPal)
+    garlands.recolor(nightPal)
+
+    disposables.forEach((d) => d.dispose())
   })
 })

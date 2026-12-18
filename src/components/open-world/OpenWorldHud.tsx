@@ -2,14 +2,21 @@ import {
   ArrowLeft,
   Camera,
   Clock,
+  CloudRain,
+  Compass,
   MoonStars,
   Pause,
   PersonSimpleWalk,
   Play,
+  SpeakerHigh,
+  SpeakerSlash,
   Sun,
   SunHorizon,
 } from '@phosphor-icons/react'
 import type { PlayerState, WorldPlant, GardenWorld } from '@/lib/open-world/types'
+import type { WalkWeatherMode } from './enhancements'
+
+export type ScenicBookmarkId = 'pergola' | 'pond' | 'sanctuary'
 import type { GardenGiftType } from '@/lib/types'
 import type { PlantHealthStatus } from '@/lib/tending-logic'
 import { GIFT_METADATA } from '@/lib/garden-gifts'
@@ -45,6 +52,11 @@ interface OpenWorldHudProps {
   guidedStroll?: boolean
   onToggleGuidedStroll?: () => void
   onCapturePostcard?: () => void
+  onSelectBookmark?: (id: ScenicBookmarkId) => void
+  weatherMode?: WalkWeatherMode
+  onCycleWeather?: () => void
+  soundEnabled?: boolean
+  onToggleSound?: () => void
 }
 
 const ATMOSPHERE_PRESETS: Array<{ id: string; label: string; hour: number }> = [
@@ -84,6 +96,11 @@ export function OpenWorldHud({
   guidedStroll = false,
   onToggleGuidedStroll,
   onCapturePostcard,
+  onSelectBookmark,
+  weatherMode = 'clear',
+  onCycleWeather,
+  soundEnabled = false,
+  onToggleSound,
 }: OpenWorldHudProps) {
   if (captureMode) return null
   const groveMilestone = world.groveMilestone
@@ -190,11 +207,37 @@ export function OpenWorldHud({
         </div>
       ) : null}
 
-      {!webglFailed && (onTodChange || onToggleGuidedStroll || onCapturePostcard) ? (
+      {!webglFailed && (onTodChange || onToggleGuidedStroll || onCapturePostcard || onSelectBookmark) ? (
         <div
           className="pointer-events-auto absolute bottom-4 right-4 flex flex-wrap items-center justify-end gap-1.5"
           data-testid="walk-atmosphere-controls"
         >
+          {onSelectBookmark ? (
+            <div
+              className="hidden md:flex items-center gap-0.5 rounded-full border border-[#f0e7da]/22 bg-[#0d0913]/55 p-1 backdrop-blur-md shadow-lg"
+              role="group"
+              aria-label="Scenic viewpoints"
+            >
+              <Compass size={13} className="ml-2 mr-1 text-[#f0e7da]/60" />
+              {(
+                [
+                  { id: 'pergola', label: 'Gate' },
+                  { id: 'pond', label: 'Koi Pond' },
+                  { id: 'sanctuary', label: 'Sanctuary' },
+                ] as const
+              ).map((bm) => (
+                <button
+                  key={bm.id}
+                  type="button"
+                  onClick={() => onSelectBookmark(bm.id)}
+                  className="rounded-full px-2.5 py-1 text-[11px] font-medium text-[#f0e7da]/78 hover:text-[#fff8ee] hover:bg-white/12 transition-colors"
+                >
+                  {bm.label}
+                </button>
+              ))}
+            </div>
+          ) : null}
+
           {onTodChange ? (
             <div
               className="flex items-center gap-0.5 rounded-full border border-[#f0e7da]/22 bg-[#0d0913]/55 p-1 backdrop-blur-md shadow-lg"
@@ -252,7 +295,41 @@ export function OpenWorldHud({
               }`}
             >
               {guidedStroll ? <Pause size={13} weight="fill" /> : <Play size={13} weight="fill" />}
-              <span>{guidedStroll ? 'Strolling' : 'Guided stroll'}</span>
+              <span>{guidedStroll ? 'Strolling' : 'Stroll'}</span>
+            </button>
+          ) : null}
+
+          {onCycleWeather ? (
+            <button
+              type="button"
+              onClick={onCycleWeather}
+              aria-pressed={weatherMode === 'rain'}
+              title={weatherMode === 'rain' ? 'Clear the rain' : 'Gentle garden rain'}
+              aria-label="Toggle gentle garden rain"
+              className={`flex h-8 w-8 items-center justify-center rounded-full border backdrop-blur-md shadow-lg transition-colors ${
+                weatherMode === 'rain'
+                  ? 'border-sky-300/50 bg-sky-500/25 text-sky-100'
+                  : 'border-[#f0e7da]/22 bg-[#0d0913]/55 text-[#f0e7da]/85 hover:bg-[#0d0913]/75'
+              }`}
+            >
+              <CloudRain size={14} />
+            </button>
+          ) : null}
+
+          {onToggleSound ? (
+            <button
+              type="button"
+              onClick={onToggleSound}
+              aria-pressed={soundEnabled}
+              title={soundEnabled ? 'Mute garden soundscape' : 'Play ambient garden soundscape'}
+              aria-label={soundEnabled ? 'Mute garden soundscape' : 'Play ambient garden soundscape'}
+              className={`flex h-8 w-8 items-center justify-center rounded-full border backdrop-blur-md shadow-lg transition-colors ${
+                soundEnabled
+                  ? 'border-emerald-300/50 bg-emerald-500/25 text-emerald-100'
+                  : 'border-[#f0e7da]/22 bg-[#0d0913]/55 text-[#f0e7da]/85 hover:bg-[#0d0913]/75'
+              }`}
+            >
+              {soundEnabled ? <SpeakerHigh size={14} /> : <SpeakerSlash size={14} />}
             </button>
           ) : null}
 
