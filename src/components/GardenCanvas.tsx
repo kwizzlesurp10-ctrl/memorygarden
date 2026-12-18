@@ -313,6 +313,17 @@ export function GardenCanvas({
     [memorySceneLayout, memories, sceneSize],
   )
 
+  const resolvedSceneViewBox = useMemo(() => {
+    if (mobileFraming?.viewBox) return mobileFraming.viewBox
+    if (sceneSize.w <= 0 || sceneSize.h <= 0) return undefined
+    const defaultW = SCENE_W + 240
+    const targetW = Math.round(SCENE_H * (sceneSize.w / sceneSize.h))
+    if (targetW <= defaultW) return undefined
+    const clampedW = Math.min(SCENE_W + 760, targetW)
+    const minX = Math.round(SCENE_W / 2 - clampedW / 2)
+    return `${minX} 0 ${clampedW} ${SCENE_H}`
+  }, [mobileFraming, sceneSize])
+
   const activeLayout = mobileFraming?.layout ?? memorySceneLayout
 
   const focusGardenPlant = useCallback((memoryId: string) => {
@@ -542,7 +553,7 @@ export function GardenCanvas({
             rimStrength={RIM_STRENGTH}
             motion={motion}
             landscapeView={resolvedView}
-            sceneViewBox={mobileFraming?.viewBox}
+            sceneViewBox={resolvedSceneViewBox}
             shedStyle={shedData.shedStyle}
             onShedClick={() => setShedOpen(true)}
             planted={shedData.planted}
@@ -611,7 +622,7 @@ export function GardenCanvas({
 
       {!dockPanelOpen ? (
         <div
-          className="hidden md:flex absolute top-3.5 right-[142px] z-40 items-center gap-0.5 rounded-full border border-[#f0e7da]/28 bg-[#0d0913]/68 p-1 text-[#faf4ec] shadow-lg backdrop-blur-md"
+          className="hidden lg:flex absolute top-3.5 right-[142px] z-40 items-center gap-0.5 rounded-full border border-[#f0e7da]/28 bg-[#0d0913]/68 p-1 text-[#faf4ec] shadow-lg backdrop-blur-md"
           role="group"
           aria-label="Garden atmosphere"
           data-testid="garden-atmosphere-picker"

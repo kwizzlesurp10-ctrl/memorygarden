@@ -3,8 +3,8 @@ import { VIEW_FRAME } from '@/lib/garden/landscape-world'
 import { SCENE_W } from '@/lib/garden/scene-constants'
 
 /** Hill paths extend past the scene so VIEW_FRAME pan never exposes sky gaps. */
-export const HILL_OVERSCAN_L = -340
-export const HILL_OVERSCAN_R = SCENE_W + 340
+export const HILL_OVERSCAN_L = -420
+export const HILL_OVERSCAN_R = SCENE_W + 420
 export const HILL_FLOOR_Y = 472
 
 export function hillPanX(view: GardenLandscapeView): number {

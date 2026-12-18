@@ -253,12 +253,12 @@ export function ForegroundBanks({
         </linearGradient>
       </defs>
       <path
-        d="M 0 700 L 0 608 Q 88 598 168 612 Q 248 628 318 658 Q 402 682 468 694 L 468 700 Z"
+        d="M -420 700 L -420 608 L 0 608 Q 88 598 168 612 Q 248 628 318 658 Q 402 682 468 694 L 468 700 Z"
         fill={`url(#fgBank${key})`}
         opacity={0.9}
       />
       <path
-        d="M 1200 700 L 1200 622 Q 1124 608 1048 622 Q 972 642 902 668 Q 848 688 782 698 L 782 700 Z"
+        d="M 1620 700 L 1620 622 L 1200 622 Q 1124 608 1048 622 Q 972 642 902 668 Q 848 688 782 698 L 782 700 Z"
         fill={`url(#fgBank${key})`}
         opacity={0.9}
       />

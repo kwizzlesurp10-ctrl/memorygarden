@@ -1520,7 +1520,7 @@ function App() {
           </div>
         ) : null}
 
-        <main className="relative flex-1 outline-none pb-[calc(3.75rem+env(safe-area-inset-bottom))] md:pb-0" tabIndex={-1}>
+        <main className="relative flex-1 min-h-0 overflow-hidden outline-none pb-[calc(3.75rem+env(safe-area-inset-bottom))] md:pb-0" tabIndex={-1}>
           <AnimatePresence>
             {pollinationParent && (
               <motion.div

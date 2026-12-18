@@ -1,8 +1,8 @@
 import type { GardenLandscapeView } from '@/lib/types'
 import { SCENE_H, SCENE_W } from '@/lib/garden/scene-constants'
 
-export const WATER_OVERSCAN_L = -340
-export const WATER_OVERSCAN_R = SCENE_W + 340
+export const WATER_OVERSCAN_L = -420
+export const WATER_OVERSCAN_R = SCENE_W + 420
 
 /** Classic horizon / back of near hill — unchanged across views. */
 export const LANDSCAPE_HORIZON_Y = 470
@@ -130,7 +130,7 @@ export function getPondGeometry(view: GardenLandscapeView): PondGeometry {
 
 /** Ground plane — always covers horizon to bottom (full bleed). */
 export function groundPlanePathD(): string {
-  return `M -280 ${LANDSCAPE_HORIZON_Y} L ${SCENE_W + 280} ${LANDSCAPE_HORIZON_Y} L ${SCENE_W + 280} ${SCENE_H + 8} L -280 ${SCENE_H + 8} Z`
+  return `M -420 ${LANDSCAPE_HORIZON_Y} L ${SCENE_W + 420} ${LANDSCAPE_HORIZON_Y} L ${SCENE_W + 420} ${SCENE_H + 8} L -420 ${SCENE_H + 8} Z`
 }
 
 /** Earthen garden path (filled), wide at foreground, narrow toward horizon. */

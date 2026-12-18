@@ -362,8 +362,8 @@ export const GardenSkyLayer = forwardRef<SVGGElement, GardenSkyLayerProps>(funct
         </linearGradient>
       </defs>
 
-      <rect width={SCENE_W} height={SCENE_HZ + 4} fill={`url(#sky${k})`} />
-      <rect width={SCENE_W} height={SCENE_HZ + 4} fill={`url(#horizonBloom${k})`} />
+      <rect x={-420} width={SCENE_W + 840} height={SCENE_HZ + 4} fill={`url(#sky${k})`} />
+      <rect x={-420} width={SCENE_W + 840} height={SCENE_HZ + 4} fill={`url(#horizonBloom${k})`} />
 
       {/* Subtle Milky Way atmospheric band on starlit nights */}
       {(C.starAlpha ?? 0) > 0.25 ? (

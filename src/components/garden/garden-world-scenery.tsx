@@ -86,7 +86,7 @@ export function buildWorldSceneryItems(
     objectYaw: WORLD_COTTAGE.yaw,
     layer: 'near',
   })
-  const shedY = shedProj.y
+  const shedY = view === 'pond' ? shedProj.y : Math.min(shedProj.y, 495)
   const shedScale = shedProj.scale * shedDrawScale(shedProj.facing)
   const shedFootprint =
     shedProj.facing === 'front' || shedProj.facing === 'back' ? 54 : 58
