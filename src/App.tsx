@@ -521,7 +521,7 @@ function App() {
           next.delete(newMemory.id)
           return next
         })
-      }, 3000) // matches PLANTING_CELEBRATION_MS in PlantMemoryModal
+      }, 8500) // stays visible ~5.5s after PLANTING_CELEBRATION_MS (3000ms) closes the modal
     }
 
     if (!data.photoFile) {
@@ -575,11 +575,18 @@ function App() {
         next.delete(newMemory.id)
         return next
       })
-    }, 1200)
+    }, 6500)
   }, [setMemories])
 
   const applyMemoryVisit = useCallback(
     (memory: Memory): boolean => {
+      setGrowingMemories((prev) => {
+        if (!prev.has(memory.id)) return prev
+        const next = new Set(prev)
+        next.delete(memory.id)
+        return next
+      })
+
       if (pollinationParent) {
         if (pollinationParent.id === memory.id) {
           toast.error('Cannot cross-pollinate a memory with itself.')
