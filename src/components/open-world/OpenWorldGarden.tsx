@@ -3,7 +3,17 @@ import { toast } from 'sonner'
 import type { ArtStyle, GardenGiftType, GardenStreak, Memory, Season } from '@/lib/types'
 import { todPalette, realClockTod, todToDayPeriod } from '@/lib/garden/day-night'
 import { useReducedMotion } from '@/hooks/useReducedMotion'
-import type { PlayerState, WorldPlant } from '@/lib/open-world/types'
+import type {
+  PlayerState,
+  WalkGazeTarget,
+  WalkPerfStats,
+  WorldPlant,
+} from '@/lib/open-world/types'
+import {
+  loadWalkComfortPrefs,
+  saveWalkComfortPrefs,
+  type WalkComfortPrefs,
+} from '@/lib/open-world/walk-style'
 import { layoutGardenWorld } from '@/lib/open-world/layout'
 import { createPlayer } from '@/lib/open-world/locomotion'
 import {
@@ -53,6 +63,7 @@ import {
 } from '@/lib/open-world/stage-capture-layout'
 import { OpenWorldEngine } from './engine'
 import { OpenWorldHud, type ScenicBookmarkId } from './OpenWorldHud'
+import { WalkPlantAccessibilityLayer } from './WalkPlantAccessibilityLayer'
 import type { WalkWeatherMode } from './enhancements'
 import { GardenAmbientEngine, ambientParamsFromGarden } from '@/lib/ambient-garden-engine'
 
@@ -103,6 +114,10 @@ export function OpenWorldGarden({
   const [soundEnabled, setSoundEnabled] = useState(false)
   const [vesperOpen, setVesperOpen] = useState(false)
   const [nearVesperPortal, setNearVesperPortal] = useState(false)
+  const [gazeTarget, setGazeTarget] = useState<WalkGazeTarget | null>(null)
+  const [perfStats, setPerfStats] = useState<WalkPerfStats | null>(null)
+  const [comfortPrefs, setComfortPrefs] = useState<WalkComfortPrefs>(() => loadWalkComfortPrefs())
+  const [liveAnnouncement, setLiveAnnouncement] = useState('')
   const savedGardenPoseRef = useRef<{ x: number; z: number; yaw: number; pitch: number } | null>(null)
   const soundBeforeVesperRef = useRef(false)
   const currentTodRef = useRef<number>(walkCaptureTod() ?? realClockTod())
@@ -136,6 +151,13 @@ export function OpenWorldGarden({
 
   const onProximity = useCallback((plant: WorldPlant | null) => {
     setNearby(plant)
+    if (!plant) return
+    const extra: string[] = []
+    if (plant.hasPendingGift) extra.push('an unopened gift awaits at its base')
+    if (plant.hasUnreadReflection) extra.push('an unread reflection rests here')
+    if (plant.needsWater) extra.push('soil feels dry')
+    const detail = extra.length > 0 ? ` — ${extra.join(', ')}.` : '.'
+    setLiveAnnouncement(`Approaching ${plant.title}, ${plant.stage} ${plant.variety}${detail}`)
   }, [])
 
   const onPlayer = useCallback((next: PlayerState, isLocked: boolean) => {
@@ -165,6 +187,7 @@ export function OpenWorldGarden({
         playHealingSeedSfx()
       }
       engineRef.current.waterPlantAnimation(plant)
+      setLiveAnnouncement(`Watered ${plant.title}. Soil refreshed.`)
       onWaterMemoryRef.current?.(mem.id, result)
       incrementCommunityWaterings(1, memoriesRef.current)
 
@@ -277,6 +300,8 @@ export function OpenWorldGarden({
       reducedMotion,
       coarsePointer: coarse,
       plantArtStyle,
+      season,
+      comfortPrefs,
       hooks: {
         onProximity,
         onPlayer,
@@ -290,6 +315,8 @@ export function OpenWorldGarden({
         },
         onVesperPortalProximity: (near) => setNearVesperPortal(near),
         onVesperPortalInteract: () => handleEnterVesperRef.current(),
+        onGazeChange: (target) => setGazeTarget(target),
+        onPerfStats: (stats) => setPerfStats(stats),
       },
     })
     engineRef.current = engine
@@ -423,10 +450,30 @@ export function OpenWorldGarden({
   }, [vesperOpen])
 
   useEffect(() => {
-    engineRef.current?.setMemories(memories)
+    engineRef.current?.setMemories(memories, season)
     const w = engineRef.current?.getWorld()
     if (w) setWorld(w)
-  }, [memories])
+  }, [memories, season])
+
+  useEffect(() => {
+    engineRef.current?.setSeason(season)
+  }, [season])
+
+  useEffect(() => {
+    engineRef.current?.setComfortPrefs(comfortPrefs)
+    saveWalkComfortPrefs(comfortPrefs)
+  }, [comfortPrefs])
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.altKey && e.shiftKey && e.code === 'KeyD') {
+        e.preventDefault()
+        setComfortPrefs((prev) => ({ ...prev, showDebugOverlay: !prev.showDebugOverlay }))
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [])
 
   useEffect(() => {
     engineRef.current?.setHighlighted(highlightedMemoryIds)
@@ -535,6 +582,35 @@ export function OpenWorldGarden({
     setWeatherMode((prev) => (prev === 'clear' ? 'rain' : 'clear'))
   }, [])
 
+  const handleToggleHeadBob = useCallback(() => {
+    setComfortPrefs((prev) => {
+      const next = !prev.reduceHeadBob
+      setLiveAnnouncement(next ? 'Steady camera enabled. Head-bob reduced.' : 'Gentle walking sway restored.')
+      return { ...prev, reduceHeadBob: next }
+    })
+  }, [])
+
+  const handleToggleTendingCue = useCallback(() => {
+    setComfortPrefs((prev) => {
+      const next = !prev.showTendingCue
+      setLiveAnnouncement(
+        next ? 'Gentle tending light path enabled.' : 'Gentle tending light path hidden.',
+      )
+      return { ...prev, showTendingCue: next }
+    })
+  }, [])
+
+  const handleToggleDebugOverlay = useCallback(() => {
+    setComfortPrefs((prev) => ({ ...prev, showDebugOverlay: !prev.showDebugOverlay }))
+  }, [])
+
+  const handleFocusAccessiblePlant = useCallback((plantId: string) => {
+    const plant = world.plants.find((p) => p.id === plantId)
+    if (engineRef.current?.focusPlantById(plantId) && plant) {
+      setLiveAnnouncement(`Moving calmly toward ${plant.title}.`)
+    }
+  }, [world.plants])
+
   const handleCapturePostcard = useCallback(() => {
     const dataUrl = engineRef.current?.capturePostcardDataUrl()
     if (!dataUrl) {
@@ -568,7 +644,10 @@ export function OpenWorldGarden({
       const localUser = getLocalUser()
       const { gift } = placeGardenGift(mem, localUser, giftType)
       playGiftChimeSfx()
-      engineRef.current?.setMemories(memoriesRef.current)
+      setLiveAnnouncement(
+        `Left a ${GIFT_METADATA[gift.giftType].label} beside ${nearby.title}.`,
+      )
+      engineRef.current?.setMemories(memoriesRef.current, season)
       const w = engineRef.current?.getWorld()
       if (w) {
         setWorld(w)
@@ -579,7 +658,7 @@ export function OpenWorldGarden({
         `${GIFT_METADATA[gift.giftType].icon} Left a ${GIFT_METADATA[gift.giftType].label} beside this plant!`,
       )
     },
-    [nearby],
+    [nearby, season],
   )
 
   const handleOpenGift = useCallback(
@@ -590,12 +669,15 @@ export function OpenWorldGarden({
       const { gift, vitalityAdded } = openGardenGift(mem, giftId)
       if (!gift) return
       playGiftChimeSfx()
+      setLiveAnnouncement(
+        `Opened ${GIFT_METADATA[gift.giftType].label} from ${gift.senderLogin}${vitalityAdded > 0 ? `, restoring ${vitalityAdded}% vitality` : ''}.`,
+      )
       if (vitalityAdded > 0) {
         const initM = mem.growthMetrics?.vitality ?? 80
         const waterRes = waterPlant(initM, 'quick')
         onWaterMemoryRef.current?.(mem.id, waterRes)
       }
-      engineRef.current?.setMemories(memoriesRef.current)
+      engineRef.current?.setMemories(memoriesRef.current, season)
       const w = engineRef.current?.getWorld()
       if (w) {
         setWorld(w)
@@ -612,7 +694,7 @@ export function OpenWorldGarden({
         },
       )
     },
-    [nearby],
+    [nearby, season],
   )
 
   const targetMemory = nearby ? memories.find((m) => m.id === nearby.id) : null
@@ -684,6 +766,15 @@ export function OpenWorldGarden({
           if (!coarse) engineRef.current?.requestLock()
         }}
       />
+      <WalkPlantAccessibilityLayer
+        memories={memories}
+        plants={world.plants}
+        player={player}
+        highlightedMemoryIds={highlightedMemoryIds}
+        liveAnnouncement={liveAnnouncement}
+        onFocusPlant={handleFocusAccessiblePlant}
+        onOpenMemory={onMemoryClick}
+      />
       <OpenWorldHud
         world={world}
         player={player}
@@ -720,6 +811,13 @@ export function OpenWorldGarden({
         onToggleSound={() => setSoundEnabled((s) => !s)}
         nearVesperPortal={nearVesperPortal}
         onEnterVesper={handleEnterVesper}
+        gazeTarget={gazeTarget}
+        comfortPrefs={comfortPrefs}
+        onToggleHeadBob={handleToggleHeadBob}
+        onToggleTendingCue={handleToggleTendingCue}
+        onToggleDebugOverlay={handleToggleDebugOverlay}
+        perfStats={comfortPrefs.showDebugOverlay ? perfStats : null}
+        reducedMotion={reducedMotion}
       />
     </div>
   )

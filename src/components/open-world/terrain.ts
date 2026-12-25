@@ -1,7 +1,9 @@
 import * as THREE from 'three'
+import type { ArtStyle, Season } from '@/lib/types'
 import { gardenRng } from '@/lib/garden/prng'
 import type { ScenePalette } from '@/lib/garden/palettes'
 import type { GardenWorld } from '@/lib/open-world/types'
+import { computeHybridDuskAtmosphere, getWalkStyleProfile } from '@/lib/open-world/walk-style'
 import { isWalkCaptureSession } from '@/lib/open-world/walk-capture-bridge'
 import {
   buildMinecraftSteppedHills,
@@ -58,7 +60,7 @@ export interface TerrainHandle {
   tick?: (time: number, dt: number) => void
   setWeatherMode?: (mode: WalkWeatherMode) => void
   dispose: () => void
-  recolor: (palette: ScenePalette) => void
+  recolor: (palette: ScenePalette, season?: Season, artStyle?: ArtStyle, plantCount?: number) => void
 }
 
 function hexColor(hex: string): THREE.Color {
@@ -364,6 +366,33 @@ function watercolorRockTexture(palette: ScenePalette, seed: number): THREE.Canva
   return tex
 }
 
+/** Procedural monochrome stone-grain bump map giving watercolor boulders tactile softness without extra geometry. */
+function watercolorRockBumpTexture(seed: number): THREE.CanvasTexture {
+  const c = document.createElement('canvas')
+  c.width = 128
+  c.height = 128
+  const ctx = c.getContext('2d')
+  if (!ctx) return new THREE.CanvasTexture(c)
+  const rng = gardenRng(seed + 1441)
+  ctx.fillStyle = '#808080'
+  ctx.fillRect(0, 0, 128, 128)
+  for (let i = 0; i < 90; i++) {
+    const px = rng() * 128
+    const py = rng() * 128
+    const shade = Math.round(92 + rng() * 78)
+    ctx.fillStyle = `rgb(${shade},${shade},${shade})`
+    ctx.globalAlpha = 0.22 + rng() * 0.2
+    ctx.beginPath()
+    ctx.ellipse(px, py, 5 + rng() * 14, 3 + rng() * 9, rng() * Math.PI, 0, Math.PI * 2)
+    ctx.fill()
+  }
+  ctx.globalAlpha = 1
+  const tex = new THREE.CanvasTexture(c)
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping
+  tex.needsUpdate = true
+  return tex
+}
+
 function watercolorWoodTexture(palette: ScenePalette): THREE.CanvasTexture {
   const c = document.createElement('canvas')
   c.width = 128
@@ -463,6 +492,8 @@ export function buildTerrain(
   palette: ScenePalette,
   reducedMotion: boolean,
   minecraftMode = false,
+  artStyle: ArtStyle = 'watercolor',
+  season: Season = 'spring',
 ): TerrainHandle {
   const root = new THREE.Group()
   root.name = 'terrain'
@@ -472,6 +503,7 @@ export function buildTerrain(
     return obj
   }
 
+  const styleProfile = getWalkStyleProfile(minecraftMode ? 'pixel-art' : artStyle)
   const starAlpha = palette.starAlpha ?? 0
   const isNight = starAlpha > 0.45
   const twilight = starAlpha > 0.22
@@ -656,7 +688,14 @@ export function buildTerrain(
   const watercolorWaterTex = !minecraftMode ? track(watercolorWaterTexture(palette)) : null
   const useShaderWater = !minecraftMode && !walkCapture
   const shaderWaterMat = useShaderWater
-    ? track(createReflectiveWaterMaterial(palette, world.pond, world.pond.radius))
+    ? track(
+        createReflectiveWaterMaterial(
+          palette,
+          world.pond,
+          world.pond.radius,
+          styleProfile.waterSoftness,
+        ),
+      )
     : null
   const waterMat = track(
     minecraftMode && pixelWaterTex
@@ -920,11 +959,14 @@ export function buildTerrain(
       /* voxel clusters placed below */
     } else {
       const rockTex = track(watercolorRockTexture(palette, rp.seed))
+      const rockBumpTex = track(watercolorRockBumpTexture(rp.seed))
       const boulderMat = track(
         new THREE.MeshStandardMaterial({
           map: rockTex,
+          bumpMap: rockBumpTex,
+          bumpScale: styleProfile.rockBumpScale,
           color: twilightSceneryColor(palette, '#ffffff', twilight),
-          roughness: 0.92,
+          roughness: Math.max(0.55, Math.min(1, 0.9 + styleProfile.roughnessBias * 0.4)),
           metalness: 0,
           emissive: twilight ? (palette.hills[0] ?? palette.silSoft) : '#000000',
           emissiveIntensity: twilight ? 0.18 + starAlpha * 0.16 : 0.04,
@@ -1786,6 +1828,8 @@ export function buildTerrain(
     surfaceY,
     tick: (time: number, dt: number) => {
       const timeSec = time * 0.001
+      // Respect reduced-motion: freeze continuous shader & scenic animations into a calm still frame.
+      if (reducedMotion) return
       if (shaderSkyMat) shaderSkyMat.uniforms.uTime.value = timeSec
       if (starfield) starfield.material.uniforms.uTime.value = timeSec
       if (shaderWaterMat) shaderWaterMat.uniforms.uTime.value = timeSec
@@ -1798,8 +1842,6 @@ export function buildTerrain(
       fairyGarlands?.tick(timeSec)
       weatherRain?.tick(dt)
       for (const am of auroraMats) am.uniforms.uTime.value = timeSec
-
-      if (reducedMotion) return
 
       // Floating candle boats bobbing & drifting on the water
       candleBoats.forEach((boat) => {
@@ -1863,10 +1905,17 @@ export function buildTerrain(
     dispose: () => {
       disposables.forEach((d) => d.dispose())
     },
-    recolor: (next) => {
+    recolor: (next, nextSeason = season, nextArtStyle = artStyle, plantCount = world.plants.length) => {
       const star = next.starAlpha ?? 0
       const nextNight = star > 0.45
       const twilight = star > 0.22
+      const nextProfile = getWalkStyleProfile(minecraftMode ? 'pixel-art' : nextArtStyle)
+      const hybridAtm = computeHybridDuskAtmosphere(
+        next,
+        nextSeason,
+        minecraftMode ? 'pixel-art' : nextArtStyle,
+        plantCount,
+      )
       const ground = new THREE.Color(next.hills[1] ?? '#2c163c')
       if (twilight) {
         ground.lerp(new THREE.Color(next.hills[0] ?? next.silSoft), 0.55 + star * 0.28)
@@ -2012,6 +2061,9 @@ export function buildTerrain(
       const nextFogHorizon = new THREE.Color(next.sky[next.sky.length - 1] ?? next.sky[2] ?? next.bank)
       const nextFogMid = new THREE.Color(next.sky[2] ?? next.sky[1] ?? next.bank)
       fogColor.copy(nextFogHorizon).lerp(nextFogMid, nextNight ? 0.62 : nextTwilight ? 0.42 : 0.48)
+      if (hybridAtm.seasonalTintMix > 0.01) {
+        fogColor.lerp(new THREE.Color(hybridAtm.seasonalDuskHex), hybridAtm.seasonalTintMix)
+      }
       if (shaderSkyMat) {
         updateAtmosphericSkyUniforms(shaderSkyMat, next)
       }
@@ -2019,14 +2071,9 @@ export function buildTerrain(
         starfield.material.uniforms.uAlpha.value = star
       }
       if (shaderWaterMat) {
-        updateReflectiveWaterUniforms(shaderWaterMat, next)
+        updateReflectiveWaterUniforms(shaderWaterMat, next, undefined, nextProfile.waterSoftness)
       }
-      meadowHandle?.recolor(
-        next,
-        fogColor,
-        nextNight ? 30 : nextTwilight ? 36 : 42,
-        nextNight ? 120 : nextTwilight ? 132 : 145,
-      )
+      meadowHandle?.recolor(next, fogColor, hybridAtm.fogNear, hybridAtm.fogFar)
       mountainRings?.recolor(next)
       pondEco?.recolor(next)
       pergolaHandle?.recolor(next)

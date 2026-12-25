@@ -4,16 +4,25 @@ import {
   Clock,
   CloudRain,
   Compass,
+  Eye,
   MoonStars,
   Pause,
   PersonSimpleWalk,
   Play,
+  Sparkle,
   SpeakerHigh,
   SpeakerSlash,
   Sun,
   SunHorizon,
 } from '@phosphor-icons/react'
-import type { PlayerState, WorldPlant, GardenWorld } from '@/lib/open-world/types'
+import type {
+  GardenWorld,
+  PlayerState,
+  WalkGazeTarget,
+  WalkPerfStats,
+  WorldPlant,
+} from '@/lib/open-world/types'
+import type { WalkComfortPrefs } from '@/lib/open-world/walk-style'
 import type { WalkWeatherMode } from './enhancements'
 
 export type ScenicBookmarkId = 'pergola' | 'pond' | 'sanctuary' | 'vesper'
@@ -59,6 +68,13 @@ interface OpenWorldHudProps {
   onToggleSound?: () => void
   nearVesperPortal?: boolean
   onEnterVesper?: () => void
+  gazeTarget?: WalkGazeTarget | null
+  comfortPrefs?: WalkComfortPrefs
+  onToggleHeadBob?: () => void
+  onToggleTendingCue?: () => void
+  onToggleDebugOverlay?: () => void
+  perfStats?: WalkPerfStats | null
+  reducedMotion?: boolean
 }
 
 const ATMOSPHERE_PRESETS: Array<{ id: string; label: string; hour: number }> = [
@@ -105,6 +121,13 @@ export function OpenWorldHud({
   onToggleSound,
   nearVesperPortal = false,
   onEnterVesper,
+  gazeTarget = null,
+  comfortPrefs,
+  onToggleHeadBob,
+  onToggleTendingCue,
+  onToggleDebugOverlay,
+  perfStats = null,
+  reducedMotion = false,
 }: OpenWorldHudProps) {
   if (captureMode) return null
   const groveMilestone = world.groveMilestone
@@ -179,6 +202,59 @@ export function OpenWorldHud({
         <OpenWorldMinimap world={world} player={player} hasMorningDew={canHarvestDew} />
         {coarse ? statusChips : null}
       </div>
+
+      {/* Whisper-quiet center reticle: appears only when an interactive target is in range or gaze */}
+      {!webglFailed && gazeTarget ? (
+        <div
+          className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 flex flex-col items-center gap-1.5"
+          aria-hidden="true"
+          data-testid="walk-gaze-reticle"
+        >
+          <span
+            className={`flex h-3.5 w-3.5 items-center justify-center rounded-full border ${
+              reducedMotion ? '' : 'transition-all duration-300'
+            } ${
+              gazeTarget.kind === 'gift'
+                ? 'border-amber-300/85 bg-amber-300/15 shadow-[0_0_10px_rgba(251,191,36,0.45)]'
+                : gazeTarget.kind === 'vesper'
+                ? 'border-[#c6a0ff]/85 bg-[#c6a0ff]/15 shadow-[0_0_10px_rgba(198,160,255,0.45)]'
+                : gazeTarget.kind === 'pond'
+                ? 'border-sky-300/80 bg-sky-300/15 shadow-[0_0_10px_rgba(125,211,252,0.4)]'
+                : 'border-[#fff8ee]/75 bg-[#fff8ee]/12 shadow-[0_0_8px_rgba(255,248,238,0.3)]'
+            }`}
+          >
+            <span className="h-1 w-1 rounded-full bg-[#fff8ee]/90" />
+          </span>
+          {locked ? (
+            <span className="rounded-full bg-[#0d0913]/65 px-2 py-0.5 text-[10px] tracking-wide text-[#f0e7da]/85 backdrop-blur-sm">
+              {gazeTarget.label}
+            </span>
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* Lightweight dev/toggleable Three.js telemetry overlay (Alt+Shift+D) */}
+      {comfortPrefs?.showDebugOverlay && perfStats ? (
+        <div
+          className="pointer-events-none absolute left-3 top-14 rounded-xl border border-[#f0e7da]/20 bg-[#090710]/78 px-3 py-2 font-mono text-[10px] leading-relaxed text-[#f0e7da]/85 shadow-lg backdrop-blur-md"
+          data-testid="walk-debug-overlay"
+        >
+          <div className="flex items-center gap-2 font-semibold text-[#fff8ee]">
+            <span>{perfStats.fps} fps</span>
+            <span className="text-[#f0e7da]/40">·</span>
+            <span>{perfStats.drawCalls} calls</span>
+            <span className="text-[#f0e7da]/40">·</span>
+            <span>{perfStats.triangles.toLocaleString()} tris</span>
+          </div>
+          <div className="text-[#f0e7da]/70">
+            plants {perfStats.activePlants} (LOD hi {perfStats.lodDetailPlants}) · inst{' '}
+            {perfStats.instancedMeshes}
+          </div>
+          <div className="text-[#f0e7da]/60">
+            style {perfStats.artStyle} · {perfStats.season}
+          </div>
+        </div>
+      ) : null}
 
       {webglFailed ? (
         <div className="pointer-events-auto absolute inset-0 flex items-center justify-center bg-[#0d0913]/90 px-6 text-center">
@@ -342,6 +418,65 @@ export function OpenWorldHud({
             </button>
           ) : null}
 
+          {onToggleTendingCue ? (
+            <button
+              type="button"
+              onClick={onToggleTendingCue}
+              aria-pressed={Boolean(comfortPrefs?.showTendingCue)}
+              title={
+                comfortPrefs?.showTendingCue
+                  ? 'Hide gentle light path toward plants needing care'
+                  : 'Show gentle light path toward plants needing care'
+              }
+              aria-label="Toggle gentle tending light path"
+              className={`flex h-8 w-8 items-center justify-center rounded-full border backdrop-blur-md shadow-lg transition-colors ${
+                comfortPrefs?.showTendingCue
+                  ? 'border-amber-300/45 bg-amber-500/20 text-amber-100'
+                  : 'border-[#f0e7da]/22 bg-[#0d0913]/55 text-[#f0e7da]/75 hover:bg-[#0d0913]/75'
+              }`}
+            >
+              <Sparkle size={14} />
+            </button>
+          ) : null}
+
+          {onToggleHeadBob ? (
+            <button
+              type="button"
+              onClick={onToggleHeadBob}
+              aria-pressed={Boolean(comfortPrefs?.reduceHeadBob)}
+              title={
+                comfortPrefs?.reduceHeadBob
+                  ? 'Steady camera active (head-bob reduced)'
+                  : 'Reduce walking head-bob for comfort'
+              }
+              aria-label="Toggle reduced head-bob comfort mode"
+              className={`flex h-8 w-8 items-center justify-center rounded-full border backdrop-blur-md shadow-lg transition-colors ${
+                comfortPrefs?.reduceHeadBob
+                  ? 'border-emerald-300/45 bg-emerald-500/20 text-emerald-100'
+                  : 'border-[#f0e7da]/22 bg-[#0d0913]/55 text-[#f0e7da]/75 hover:bg-[#0d0913]/75'
+              }`}
+            >
+              <Eye size={14} />
+            </button>
+          ) : null}
+
+          {onToggleDebugOverlay && import.meta.env.DEV ? (
+            <button
+              type="button"
+              onClick={onToggleDebugOverlay}
+              aria-pressed={Boolean(comfortPrefs?.showDebugOverlay)}
+              title="Toggle 3D performance stats (Alt+Shift+D)"
+              aria-label="Toggle 3D performance overlay"
+              className={`flex h-8 items-center justify-center rounded-full border px-2 font-mono text-[10px] backdrop-blur-md shadow-lg transition-colors ${
+                comfortPrefs?.showDebugOverlay
+                  ? 'border-sky-300/50 bg-sky-500/25 text-sky-100'
+                  : 'border-[#f0e7da]/22 bg-[#0d0913]/55 text-[#f0e7da]/70 hover:bg-[#0d0913]/75'
+              }`}
+            >
+              FPS
+            </button>
+          ) : null}
+
           {onCapturePostcard ? (
             <button
               type="button"
@@ -436,7 +571,41 @@ export function OpenWorldHud({
                 ) : null}
               </div>
               <p className="line-clamp-2 text-sm font-medium mt-0.5">{nearby.title}</p>
-              
+
+              {nearby.hasUnreadReflection ? (
+                <div className="mt-1.5 inline-flex items-center gap-1 rounded-full border border-sky-300/30 bg-sky-500/15 px-2.5 py-0.5 text-[11px] text-sky-200">
+                  <span>✦</span>
+                  <span>
+                    {(nearby.unreadReflectionCount ?? 1) === 1
+                      ? 'An unread reflection rests here'
+                      : `${nearby.unreadReflectionCount} unread reflections rest here`}
+                  </span>
+                </div>
+              ) : null}
+
+              {firstUnopenedGift && onOpenGift ? (
+                <div className="mt-2 flex items-center justify-between gap-2 rounded-xl border border-amber-300/30 bg-amber-950/35 px-2.5 py-1.5">
+                  <div className="min-w-0 text-[11px] text-amber-100/90">
+                    <span className="font-medium">
+                      {GIFT_METADATA[firstUnopenedGift.giftType].icon}{' '}
+                      {GIFT_METADATA[firstUnopenedGift.giftType].label}
+                    </span>
+                    <span className="text-amber-200/70">
+                      {' '}
+                      from {firstUnopenedGift.senderLogin}
+                      {firstUnopenedGift.giftType === 'dew_vial' ? ' · +20% Pure Dew' : ''}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onOpenGift(firstUnopenedGift.id)}
+                    className="flex-shrink-0 rounded-full bg-amber-300/90 hover:bg-amber-200 px-2.5 py-0.5 text-[11px] font-semibold text-slate-950 transition-colors"
+                  >
+                    Open
+                  </button>
+                </div>
+              ) : null}
+
               <div className="mt-2.5 flex flex-wrap items-center gap-2">
                 {onWater ? (
                   canWater ? (
@@ -481,16 +650,6 @@ export function OpenWorldHud({
                       : nearby.plantedBy
                       ? 'E · Read Memory'
                       : 'E · Remember'}
-                  </button>
-                ) : null}
-
-                {firstUnopenedGift && onOpenGift ? (
-                  <button
-                    type="button"
-                    onClick={() => onOpenGift(firstUnopenedGift.id)}
-                    className="rounded-full bg-amber-400/90 hover:bg-amber-300 px-3 py-1 text-xs font-semibold text-slate-950 transition-colors shadow-sm"
-                  >
-                    {GIFT_METADATA[firstUnopenedGift.giftType].icon} Open {GIFT_METADATA[firstUnopenedGift.giftType].label}
                   </button>
                 ) : null}
               </div>

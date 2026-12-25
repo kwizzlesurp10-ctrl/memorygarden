@@ -74,6 +74,40 @@ function u01(salt: string): number {
   return hashString(salt) / 4294967296
 }
 
+const STAGE_COLLIDER_RADIUS: Record<PlantStage, number> = {
+  seed: 0.08,
+  sprout: 0.1,
+  seedling: 0.14,
+  young: 0.18,
+  bud: 0.21,
+  bloom: 0.24,
+  mature: 0.3,
+  elder: 0.38,
+}
+
+export function plantColliderRadius(stage: PlantStage, variety: PlantVariety): number {
+  const base = STAGE_COLLIDER_RADIUS[stage] ?? 0.22
+  return TREE_VARIETIES.has(variety) ? Math.min(0.56, base * 1.4) : base
+}
+
+/**
+ * Counts reflections added after `memory.lastVisited` (or any reflections when never visited).
+ * Used to drive soft proximity presence in 3D Walk without mutating persisted state.
+ */
+export function countUnreadReflections(memory: Memory): number {
+  const reflections = memory.reflections ?? []
+  if (reflections.length === 0) return 0
+  if (!memory.lastVisited) return reflections.length
+  const lastVisitMs = new Date(memory.lastVisited).getTime()
+  if (!Number.isFinite(lastVisitMs)) return 0
+  let unread = 0
+  for (const r of reflections) {
+    const t = new Date(r.createdAt).getTime()
+    if (Number.isFinite(t) && t > lastVisitMs) unread += 1
+  }
+  return unread
+}
+
 export function plantRadius(stage: PlantStage, variety: PlantVariety): number {
   const base = STAGE_RADIUS[stage] ?? 0.45
   return TREE_VARIETIES.has(variety) ? base * 1.45 : base
@@ -207,7 +241,7 @@ export function layoutGardenWorld(memories: Memory[], season: Season = 'spring')
   const plants: WorldPlant[] = memories.map((memory) => {
     const isCollaborative = Boolean(memory.isSharedPlot || memory.visibility === 'circle')
     const radius = plantRadius(memory.plantStage, memory.plantVariety)
-    const colliderRadius = Math.min(radius, 0.22)
+    const colliderRadius = plantColliderRadius(memory.plantStage, memory.plantVariety)
     const height = plantHeight(memory.plantStage, memory.plantVariety)
 
     let x: number
@@ -270,6 +304,7 @@ export function layoutGardenWorld(memories: Memory[], season: Season = 'spring')
 
     const allMemGifts = memory.gifts ?? getGiftsForMemory(memory.id, storedGifts)
     const activeGifts = allMemGifts.filter((g) => !g.openedAt)
+    const unreadReflectionCount = countUnreadReflections(memory)
 
     return {
       id: memory.id,
@@ -294,6 +329,10 @@ export function layoutGardenWorld(memories: Memory[], season: Season = 'spring')
       isSanctuaryCircle: isCollaborative,
       visibility: memory.visibility ?? 'public',
       activeGifts,
+      hasPendingGift: activeGifts.length > 0,
+      pendingGiftCount: activeGifts.length,
+      hasUnreadReflection: unreadReflectionCount > 0,
+      unreadReflectionCount,
     }
   })
 

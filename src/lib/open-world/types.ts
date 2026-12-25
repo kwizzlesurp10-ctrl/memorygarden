@@ -1,10 +1,12 @@
 import type {
+  ArtStyle,
   EmotionalTone,
   GardenGift,
   GroveProjectMilestone,
   PlantHealthStatus,
   PlantStage,
   PlantVariety,
+  Season,
 } from '@/lib/types'
 
 export interface Vec2 {
@@ -46,6 +48,12 @@ export interface WorldPlant {
   isSleepingSeed?: boolean
   visibility?: 'public' | 'circle' | 'private'
   activeGifts?: GardenGift[]
+  /** True when at least one unopened 3D gift awaits at this plant's base. */
+  hasPendingGift?: boolean
+  pendingGiftCount?: number
+  /** True when a reflection was added after the memory's last visit. */
+  hasUnreadReflection?: boolean
+  unreadReflectionCount?: number
   /** Mirrors memory genetics seed for deterministic plant shape (runtime only). */
   geneticsSeed?: string
 }
@@ -128,4 +136,23 @@ export interface LocomotionInput {
   /** yaw radians/sec from keys (arrow turn when unlocked) */
   turn: number
   sprint: boolean
+}
+
+export type WalkGazeTargetKind = 'plant' | 'gift' | 'pond' | 'vesper'
+
+export interface WalkGazeTarget {
+  kind: WalkGazeTargetKind
+  label: string
+  plantId?: string
+}
+
+export interface WalkPerfStats {
+  fps: number
+  drawCalls: number
+  triangles: number
+  activePlants: number
+  lodDetailPlants: number
+  instancedMeshes: number
+  artStyle: ArtStyle
+  season: Season
 }

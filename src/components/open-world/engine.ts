@@ -3,19 +3,35 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js'
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js'
-import type { ArtStyle, Memory } from '@/lib/types'
+import type { ArtStyle, Memory, Season } from '@/lib/types'
 import { resolvePlantArtStyle } from '@/lib/garden/plant-art-style'
 import { isWalkCaptureSession, type WalkCapturePose } from '@/lib/open-world/walk-capture-bridge'
 import type { ScenePalette } from '@/lib/garden/palettes'
 import { EYE_HEIGHT, LOOK_SENSITIVITY } from '@/lib/open-world/constants'
 import { isTypingTarget, mergeMotion, motionFromKeys, type Stick } from '@/lib/open-world/input'
 import { layoutGardenWorld } from '@/lib/open-world/layout'
-import { createPlayer, eyeOffset, findNearestPlant, stepPlayer } from '@/lib/open-world/locomotion'
+import {
+  createPlayer,
+  eyeOffset,
+  findNearestCarePlant,
+  findNearestPlant,
+  stepPlayer,
+} from '@/lib/open-world/locomotion'
 import { plantRecipe } from '@/lib/open-world/plant-visual'
-import type { GardenWorld, PlayerState, WorldPlant } from '@/lib/open-world/types'
+import {
+  computeHybridDuskAtmosphere,
+  getWalkStyleProfile,
+  type WalkComfortPrefs,
+} from '@/lib/open-world/walk-style'
+import type {
+  GardenWorld,
+  PlayerState,
+  WalkGazeTarget,
+  WalkPerfStats,
+  WorldPlant,
+} from '@/lib/open-world/types'
 import {
   applyVoxelPlantNightTint,
-  applyWatercolorWalkTint,
   softenWatercolorWalkCloseupTextures,
   setWalkSurfaceHeightSampler,
   snapPlantGroupToTerrain,
@@ -43,6 +59,8 @@ export interface EngineHooks {
   onPondInteract?: () => void
   onVesperPortalProximity?: (near: boolean) => void
   onVesperPortalInteract?: () => void
+  onGazeChange?: (target: WalkGazeTarget | null) => void
+  onPerfStats?: (stats: WalkPerfStats) => void
 }
 
 interface WaterArc {
@@ -125,6 +143,18 @@ export class OpenWorldEngine {
   private captureBackdrop = false
   private soloCapturePlantId: string | null = null
   private plantArtStyle: ArtStyle
+  private season: Season
+  private reduceHeadBob = false
+  private showTendingCue = true
+  private showDebugOverlay = false
+  private tendingCuePoints: THREE.Points | null = null
+  private tendingCuePositions: Float32Array = new Float32Array(0)
+  private gazeTarget: WalkGazeTarget | null = null
+  private lastGazeCheckAt = 0
+  private lastLodUpdateAt = 0
+  private lodDetailCount = 0
+  private perfWindowStart = 0
+  private perfWindowFrames = 0
   private framesRendered = 0
 
   constructor(
@@ -136,14 +166,20 @@ export class OpenWorldEngine {
       coarsePointer?: boolean
       hooks: EngineHooks
       plantArtStyle?: ArtStyle
+      season?: Season
+      comfortPrefs?: Partial<WalkComfortPrefs>
     },
   ) {
     this.canvas = canvas
     this.hooks = opts.hooks
     this.reducedMotion = opts.reducedMotion
     this.plantArtStyle = resolvePlantArtStyle(opts.plantArtStyle)
+    this.season = opts.season ?? 'spring'
+    this.reduceHeadBob = Boolean(opts.comfortPrefs?.reduceHeadBob)
+    this.showTendingCue = opts.comfortPrefs?.showTendingCue ?? true
+    this.showDebugOverlay = Boolean(opts.comfortPrefs?.showDebugOverlay)
     this.palette = palette
-    this.world = layoutGardenWorld(memories)
+    this.world = layoutGardenWorld(memories, this.season)
     this.player = createPlayer(this.world)
 
     try {
@@ -198,6 +234,9 @@ export class OpenWorldEngine {
 
     this.rebuildTerrain()
     this.rebuildPlants()
+    if (!isWalkCaptureSession()) {
+      this.initTendingCue()
+    }
     if (richWatercolor) {
       this.atmosphere = new GardenAtmosphereLayer(this.scene, this.world, this.palette, opts.reducedMotion)
       this.initPostProcessing()
@@ -352,6 +391,63 @@ export class OpenWorldEngine {
     this.terrain?.setWeatherMode?.(mode)
   }
 
+  setComfortPrefs(prefs: Partial<WalkComfortPrefs>): void {
+    if (prefs.reduceHeadBob !== undefined) this.reduceHeadBob = prefs.reduceHeadBob
+    if (prefs.showTendingCue !== undefined) {
+      this.showTendingCue = prefs.showTendingCue
+      if (this.tendingCuePoints && !this.showTendingCue) {
+        this.tendingCuePoints.visible = false
+      }
+    }
+    if (prefs.showDebugOverlay !== undefined) {
+      this.showDebugOverlay = prefs.showDebugOverlay
+      this.perfWindowStart = performance.now()
+      this.perfWindowFrames = 0
+    }
+  }
+
+  setSeason(season: Season): void {
+    if (season === this.season) return
+    this.season = season
+    this.setPalette(this.palette)
+  }
+
+  /**
+   * Smoothly guides the camera to a calm vantage facing a specific memory plant.
+   * Used by the Walk keyboard/screen-reader accessibility layer.
+   */
+  focusPlantById(plantId: string): boolean {
+    const plant = this.world.plants.find((p) => p.id === plantId)
+    if (!plant) return false
+    const dx = this.player.x - plant.x
+    const dz = this.player.z - plant.z
+    const dist = Math.hypot(dx, dz)
+    const dirX = dist > 0.01 ? dx / dist : 0
+    const dirZ = dist > 0.01 ? dz / dist : 1
+    const standOff = Math.max(1.8, Math.min(2.6, plant.radius + 1.45))
+    const tx = Math.max(
+      this.world.bounds.minX + 1.2,
+      Math.min(this.world.bounds.maxX - 1.2, plant.x + dirX * standOff),
+    )
+    const tz = Math.max(
+      this.world.bounds.minZ + 1.2,
+      Math.min(this.world.bounds.maxZ - 1.2, plant.z + dirZ * standOff),
+    )
+    const groundY = this.plantArtStyle === 'pixel-art' ? walkCaptureGroundY(tx, tz) : 0
+    const eyeY = groundY + EYE_HEIGHT
+    const lookDx = plant.x - tx
+    const lookDz = plant.z - tz
+    const yaw = Math.atan2(-lookDx, -lookDz)
+    const plantMidY = groundY + Math.min(1.5, Math.max(0.35, plant.height * 0.5))
+    const pitch = THREE.MathUtils.clamp(
+      Math.atan2(plantMidY - eyeY, Math.max(0.5, Math.hypot(lookDx, lookDz))),
+      -0.45,
+      0.28,
+    )
+    this.glideToPose({ x: tx, z: tz, y: eyeY, yaw, pitch }, 1.05)
+    return true
+  }
+
   handleCanvasClick(clientX: number, clientY: number): void {
     if (this.failed || this.paused) return
     const rect = this.canvas.getBoundingClientRect()
@@ -440,17 +536,18 @@ export class OpenWorldEngine {
   private updateBloomForPalette(): void {
     if (!this.bloomPass) return
     const star = this.palette.starAlpha ?? 0
+    const profile = getWalkStyleProfile(this.plantArtStyle)
     if (star >= 0.58) {
       this.bloomPass.threshold = 0.66
-      this.bloomPass.strength = 0.46
+      this.bloomPass.strength = 0.46 * profile.bloomScale
       this.bloomPass.radius = 0.68
     } else if (star > 0.18) {
       this.bloomPass.threshold = 0.78
-      this.bloomPass.strength = 0.34
+      this.bloomPass.strength = 0.34 * profile.bloomScale
       this.bloomPass.radius = 0.6
     } else {
       this.bloomPass.threshold = 0.94
-      this.bloomPass.strength = 0.16
+      this.bloomPass.strength = 0.16 * profile.bloomScale
       this.bloomPass.radius = 0.46
     }
   }
@@ -498,9 +595,16 @@ export class OpenWorldEngine {
 
   setPalette(palette: ScenePalette): void {
     this.palette = palette
-    this.terrain?.recolor(palette)
+    const plantCount = this.world.plants.length
+    const hybridAtm = computeHybridDuskAtmosphere(
+      palette,
+      this.season,
+      this.plantArtStyle,
+      plantCount,
+    )
+    this.terrain?.recolor(palette, this.season, this.plantArtStyle, plantCount)
     if (this.plantArtStyle === 'pixel-art' && this.terrain) {
-      applyVoxelPlantNightTint(this.terrain.root, palette)
+      applyVoxelPlantNightTint(this.terrain.root, palette, this.season)
     }
     this.cc0Scenery?.setPalette(palette)
     this.atmosphere?.setPalette(palette)
@@ -514,22 +618,28 @@ export class OpenWorldEngine {
       const horizonCol = new THREE.Color(palette.sky[palette.sky.length - 1] ?? palette.sky[2] ?? '#20123a')
       const midSky = new THREE.Color(palette.sky[2] ?? palette.sky[1] ?? '#20123a')
       const fogCol = horizonCol.clone().lerp(midSky, star > 0.45 ? 0.62 : star > 0.18 ? 0.42 : 0.48)
+      if (hybridAtm.seasonalTintMix > 0.01) {
+        fogCol.lerp(new THREE.Color(hybridAtm.seasonalDuskHex), hybridAtm.seasonalTintMix)
+      }
       this.renderer?.setClearColor(fogCol, 1)
       if (this.scene.fog instanceof THREE.Fog) {
         this.scene.fog.color.copy(fogCol)
-        this.scene.fog.near = star > 0.45 ? 30 : star > 0.18 ? 36 : 42
-        this.scene.fog.far = star > 0.45 ? 120 : star > 0.18 ? 132 : 145
+        this.scene.fog.near = hybridAtm.fogNear
+        this.scene.fog.far = hybridAtm.fogFar
       }
     } else if (pixelDusk) {
       const tw = Math.min(1, (star - 0.18) / 0.5)
       const horizonAmber = new THREE.Color('#ffb86b')
       const skyViolet = new THREE.Color(palette.sky[3] ?? palette.sky[2] ?? '#9a78c8')
-      const duskSky = skyViolet.clone().lerp(horizonAmber, 0.38 + tw * 0.32)
+      const duskSky = skyViolet.clone().lerp(horizonAmber, 0.34 + tw * 0.28)
+      if (hybridAtm.seasonalTintMix > 0.01) {
+        duskSky.lerp(new THREE.Color(hybridAtm.seasonalDuskHex), hybridAtm.seasonalTintMix * 0.55)
+      }
       this.renderer?.setClearColor(duskSky, 1)
       if (this.scene.fog instanceof THREE.Fog) {
         this.scene.fog.color.copy(duskSky)
-        this.scene.fog.near = 22
-        this.scene.fog.far = 76
+        this.scene.fog.near = hybridAtm.fogNear
+        this.scene.fog.far = hybridAtm.fogFar
       }
     } else if (watercolorDusk) {
       const tw = Math.min(1, (star - 0.18) / 0.5)
@@ -537,25 +647,31 @@ export class OpenWorldEngine {
       skyUpper.lerp(new THREE.Color('#5a3e6a'), 0.5)
       const fogColor = new THREE.Color('#7a4f72')
       fogColor.lerp(new THREE.Color('#e0a070'), 0.28 + tw * 0.22)
+      if (hybridAtm.seasonalTintMix > 0.01) {
+        fogColor.lerp(new THREE.Color(hybridAtm.seasonalDuskHex), hybridAtm.seasonalTintMix * 0.65)
+      }
       this.renderer?.setClearColor(skyUpper, 1)
       if (this.scene.fog instanceof THREE.Fog) {
         this.scene.fog.color.copy(fogColor)
-        this.scene.fog.near = 20
-        this.scene.fog.far = 92
+        this.scene.fog.near = Math.min(24, hybridAtm.fogNear)
+        this.scene.fog.far = Math.min(96, hybridAtm.fogFar)
       }
     } else {
       this.renderer?.setClearColor(palette.sky[2] ?? '#20123a', 1)
       if (this.scene.fog instanceof THREE.Fog) {
         const fogColor = new THREE.Color(palette.sky[2] ?? '#20123a')
         if (star > 0.22) fogColor.lerp(new THREE.Color(palette.hills[1] ?? palette.bank), 0.28)
+        if (hybridAtm.seasonalTintMix > 0.01) {
+          fogColor.lerp(new THREE.Color(hybridAtm.seasonalDuskHex), hybridAtm.seasonalTintMix * 0.45)
+        }
         this.scene.fog.color.copy(fogColor)
         if (star > 0.35 && !this.captureBackdrop) {
           fogColor.lerp(new THREE.Color(palette.sky[3] ?? palette.hills[1] ?? palette.bank), 0.42)
-          this.scene.fog.near = 16
-          this.scene.fog.far = 88
+          this.scene.fog.near = Math.max(16, hybridAtm.fogNear * 0.6)
+          this.scene.fog.far = Math.min(92, hybridAtm.fogFar)
         } else if (!this.captureBackdrop) {
-          this.scene.fog.near = 20
-          this.scene.fog.far = 82
+          this.scene.fog.near = hybridAtm.fogNear
+          this.scene.fog.far = hybridAtm.fogFar
         }
       }
     }
@@ -588,19 +704,23 @@ export class OpenWorldEngine {
   private applyRendererExposure(): void {
     if (!this.renderer) return
     const star = this.palette.starAlpha ?? 0
+    const profile = getWalkStyleProfile(this.plantArtStyle)
     const watercolorDusk =
       this.plantArtStyle === 'watercolor' && star > 0.18 && star < 0.72
+    let base: number
     if (watercolorDusk) {
-      this.renderer.toneMappingExposure = 1.02 + star * 0.22
+      base = 1.02 + star * 0.22
     } else if (star > 0.22) {
-      this.renderer.toneMappingExposure = 1.18 + star * 0.42
+      base = 1.18 + star * 0.42
     } else {
-      this.renderer.toneMappingExposure = 1.02
+      base = 1.02
     }
+    this.renderer.toneMappingExposure = Math.max(0.85, base + profile.exposureOffset)
   }
 
-  setMemories(memories: Memory[]): void {
-    const next = layoutGardenWorld(memories)
+  setMemories(memories: Memory[], season?: Season): void {
+    if (season) this.season = season
+    const next = layoutGardenWorld(memories, this.season)
     this.world = next
     this.rebuildPlants()
     this.cc0Scenery?.setWorld(next)
@@ -1720,6 +1840,14 @@ export class OpenWorldEngine {
     this.wateringArcs = []
     this.fireflies?.geometry.dispose()
     if (this.fireflies?.material instanceof THREE.Material) this.fireflies.material.dispose()
+    if (this.tendingCuePoints) {
+      this.scene.remove(this.tendingCuePoints)
+      this.tendingCuePoints.geometry.dispose()
+      if (this.tendingCuePoints.material instanceof THREE.Material) {
+        this.tendingCuePoints.material.dispose()
+      }
+      this.tendingCuePoints = null
+    }
     this.renderer?.dispose()
     this.renderer = null
   }
@@ -1772,6 +1900,10 @@ export class OpenWorldEngine {
           bob: 0,
         }
       } else {
+        const voxelSurface =
+          this.plantArtStyle === 'pixel-art'
+            ? (wx: number, wz: number) => walkCaptureGroundY(wx, wz)
+            : undefined
         this.player = stepPlayer(
           this.player,
           {
@@ -1785,18 +1917,19 @@ export class OpenWorldEngine {
           dt,
           this.world,
           this.reducedMotion,
+          {
+            reduceHeadBob: this.reduceHeadBob,
+            surfaceY: voxelSurface,
+          },
         )
-        if (this.plantArtStyle === 'pixel-art') {
-          this.player.y = walkCaptureGroundY(this.player.x, this.player.z) + EYE_HEIGHT
-        } else {
-          this.player.y = EYE_HEIGHT
-        }
       }
       this.yawAcc = 0
       this.pitchAcc = 0
       this.applyCamera()
       this.pulseGrowing(time)
       this.swayPlants(time)
+      this.updatePlantPresenceAndLod(time)
+      this.updateTendingCue(time)
       this.terrain?.tick?.(time, dt)
       this.atmosphere?.tick(time, dt)
       this.vesperPortalLandmark?.tick(time, this.player.x, this.player.z)
@@ -1818,6 +1951,10 @@ export class OpenWorldEngine {
       if (nearPortal !== this.nearVesperPortal) {
         this.nearVesperPortal = nearPortal
         this.hooks.onVesperPortalProximity?.(nearPortal)
+      }
+      if (time - this.lastGazeCheckAt > 120) {
+        this.lastGazeCheckAt = time
+        this.updateGazeTarget()
       }
       if (motion.interact && this.interactArmed) {
         if (near) {
@@ -1841,6 +1978,9 @@ export class OpenWorldEngine {
     }
     this.renderFrame()
     this.framesRendered++
+    if (this.showDebugOverlay && this.hooks.onPerfStats) {
+      this.recordPerfTelemetry(time)
+    }
   }
 
   sceneReady(): boolean {
@@ -1852,7 +1992,7 @@ export class OpenWorldEngine {
   }
 
   private applyCamera(): void {
-    const bob = eyeOffset(this.player.bob, this.reducedMotion)
+    const bob = eyeOffset(this.player.bob, this.reducedMotion, this.reduceHeadBob)
     this.camera.position.set(this.player.x, this.player.y + bob, this.player.z)
     this.camera.rotation.order = 'YXZ'
     this.camera.rotation.y = this.player.yaw
@@ -1884,12 +2024,19 @@ export class OpenWorldEngine {
       this.terrain.dispose()
     }
     const minecraftMode = this.plantArtStyle === 'pixel-art'
-    this.terrain = buildTerrain(this.world, this.palette, this.reducedMotion, minecraftMode)
+    this.terrain = buildTerrain(
+      this.world,
+      this.palette,
+      this.reducedMotion,
+      minecraftMode,
+      this.plantArtStyle,
+      this.season,
+    )
     this.terrain.setWeatherMode?.(this.weatherMode)
     this.scene.add(this.terrain.root)
     if (minecraftMode && this.terrain.surfaceY) {
       setWalkSurfaceHeightSampler(this.terrain.surfaceY)
-      applyVoxelPlantNightTint(this.terrain.root, this.palette)
+      applyVoxelPlantNightTint(this.terrain.root, this.palette, this.season)
     } else {
       setWalkSurfaceHeightSampler(null)
     }
@@ -1917,20 +2064,18 @@ export class OpenWorldEngine {
           softenWatercolorWalkCloseupTextures(group)
         }
       }
-      if (style === 'watercolor') {
-        applyWatercolorWalkTint(group)
-        if (isWalkCaptureSession()) {
-          snapPlantGroupToTerrain(group, walkCaptureGroundY(plant.x, plant.z))
-        }
+      if (style === 'watercolor' && isWalkCaptureSession()) {
+        snapPlantGroupToTerrain(group, walkCaptureGroundY(plant.x, plant.z))
       }
       if (style === 'pixel-art') {
         snapPlantGroupToTerrain(group, walkCaptureGroundY(plant.x, plant.z))
-        applyVoxelPlantNightTint(group, this.palette)
+        applyVoxelPlantNightTint(group, this.palette, this.season)
       }
       this.plantsRoot.add(group)
       this.plantGroups.set(plant.id, group)
     }
     this.applyHighlight()
+    this.lastLodUpdateAt = 0
   }
 
   private clearPlants(): void {
@@ -2214,6 +2359,227 @@ export class OpenWorldEngine {
       pos.setY(i, y)
     }
     pos.needsUpdate = true
+  }
+
+  /**
+   * 2-tier distance LOD for plant micro-details + proximity emissive presence for unread reflections/gifts.
+   * Uses indexed handle arrays from plant-mesh.ts so tick() never traverses full subtrees.
+   */
+  private updatePlantPresenceAndLod(time: number): void {
+    const px = this.player.x
+    const pz = this.player.z
+    const doLod = time - this.lastLodUpdateAt > 180
+    if (doLod) {
+      this.lastLodUpdateAt = time
+      this.lodDetailCount = 0
+    }
+    const lodDistSq = 24 * 24
+    const proximityRadius = 8.5
+    const tSec = time * 0.001
+
+    for (const group of this.plantGroups.values()) {
+      const dx = group.position.x - px
+      const dz = group.position.z - pz
+      const distSq = dx * dx + dz * dz
+
+      if (doLod) {
+        const high = distSq <= lodDistSq
+        if (high) this.lodDetailCount++
+        if (group.userData.lodHigh !== high) {
+          group.userData.lodHigh = high
+          const details = group.userData.lodDetails as THREE.Object3D[] | undefined
+          if (details) {
+            for (const detail of details) {
+              detail.visible = high
+            }
+          }
+        }
+      }
+
+      if (distSq > 110) continue
+
+      const dist = Math.sqrt(distSq)
+      const prox = Math.max(0, 1 - dist / proximityRadius)
+      const breath = this.reducedMotion ? 0.85 : 0.72 + 0.28 * Math.sin(tSec * 2.1 + group.position.x * 0.4)
+
+      const rings = group.userData.presenceRings as THREE.Mesh[] | undefined
+      if (rings && rings.length > 0) {
+        for (const ring of rings) {
+          const m = ring.material as THREE.MeshStandardMaterial
+          const baseOp = (ring.userData.baseOpacity as number | undefined) ?? 0.2
+          m.opacity = Math.min(0.75, baseOp + prox * 0.42 * breath)
+          m.emissiveIntensity = 0.65 + prox * 0.7 * breath
+        }
+      }
+
+      const halos = group.userData.presenceHalos as THREE.Sprite[] | undefined
+      if (halos && halos.length > 0) {
+        for (const halo of halos) {
+          const sm = halo.material as THREE.SpriteMaterial
+          const baseOp = (halo.userData.baseOpacity as number | undefined) ?? 0.22
+          sm.opacity = Math.min(0.78, baseOp + prox * 0.44 * breath)
+        }
+      }
+
+      if (!this.reducedMotion) {
+        const gifts = group.userData.giftGroups as THREE.Group[] | undefined
+        if (gifts && gifts.length > 0) {
+          for (const gg of gifts) {
+            const phase = (gg.userData.giftPhase as number | undefined) ?? 0
+            gg.position.y = Math.sin(tSec * 1.9 + phase) * 0.012 * (0.4 + prox * 0.6)
+          }
+        }
+      }
+    }
+  }
+
+  private initTendingCue(): void {
+    const count = 12
+    this.tendingCuePositions = new Float32Array(count * 3)
+    const geo = new THREE.BufferGeometry()
+    geo.setAttribute('position', new THREE.BufferAttribute(this.tendingCuePositions, 3))
+    const mat = new THREE.PointsMaterial({
+      color: '#fde68a',
+      map: getSoftHaloTexture(),
+      size: 0.34,
+      transparent: true,
+      opacity: 0.62,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    })
+    const pts = new THREE.Points(geo, mat)
+    pts.frustumCulled = false
+    pts.visible = false
+    pts.renderOrder = 6
+    this.scene.add(pts)
+    this.tendingCuePoints = pts
+  }
+
+  private updateTendingCue(time: number): void {
+    const pts = this.tendingCuePoints
+    if (!pts) return
+    if (!this.showTendingCue || isWalkCaptureSession()) {
+      pts.visible = false
+      return
+    }
+    const care = findNearestCarePlant(this.player.x, this.player.z, this.world.plants)
+    if (!care || care.distance < 3.2) {
+      pts.visible = false
+      return
+    }
+    pts.visible = true
+    const mat = pts.material as THREE.PointsMaterial
+    mat.color.set(care.reason === 'gift' ? '#fcd34d' : '#7dd3fc')
+    const count = this.tendingCuePositions.length / 3
+    const startX = this.player.x
+    const startZ = this.player.z
+    const dx = care.plant.x - startX
+    const dz = care.plant.z - startZ
+    const dist = Math.max(0.01, care.distance)
+    const maxSpan = Math.min(dist - 0.9, 14)
+    const nx = dx / dist
+    const nz = dz / dist
+    const perpX = -nz
+    const perpZ = nx
+    const flow = this.reducedMotion ? 0 : (time * 0.00028) % 1
+    const isVoxel = this.plantArtStyle === 'pixel-art'
+
+    for (let i = 0; i < count; i++) {
+      const frac = ((i / count) + flow) % 1
+      const along = 1.55 + frac * Math.max(1.2, maxSpan - 1.55)
+      const sway = this.reducedMotion ? 0 : Math.sin(frac * Math.PI * 2 + time * 0.0014) * 0.16
+      const wx = startX + nx * along + perpX * sway
+      const wz = startZ + nz * along + perpZ * sway
+      const baseY = isVoxel ? walkCaptureGroundY(wx, wz) : 0
+      const wy = baseY + 0.16 + Math.sin(frac * Math.PI) * 0.14
+      this.tendingCuePositions[i * 3] = wx
+      this.tendingCuePositions[i * 3 + 1] = wy
+      this.tendingCuePositions[i * 3 + 2] = wz
+    }
+    pts.geometry.attributes.position.needsUpdate = true
+  }
+
+  private updateGazeTarget(): void {
+    if (!this.hooks.onGazeChange) return
+    let next: WalkGazeTarget | null = null
+
+    if (this.nearby) {
+      if (this.nearby.hasPendingGift) {
+        next = { kind: 'gift', label: `Open gift beside ${this.nearby.title}`, plantId: this.nearby.id }
+      } else {
+        next = { kind: 'plant', label: this.nearby.title, plantId: this.nearby.id }
+      }
+    } else if (this.nearVesperPortal) {
+      next = { kind: 'vesper', label: 'Enter VESPER Sonic Sanctuary' }
+    } else if (
+      Math.hypot(this.player.x - this.world.pond.x, this.player.z - this.world.pond.z) <= 4.2
+    ) {
+      next = { kind: 'pond', label: 'Koi Pond' }
+    } else if (this.isLocked()) {
+      // Subtle center-screen gaze check when pointer is locked so reticle appears only over interactables
+      this.raycaster.setFromCamera(new THREE.Vector2(0, 0), this.camera)
+      const hits = this.raycaster.intersectObjects(this.plantsRoot.children, true)
+      const firstHit = hits[0]
+      if (firstHit && firstHit.distance < 10) {
+        let node: THREE.Object3D | null = firstHit.object
+        while (node && node !== this.plantsRoot) {
+          const memId = node.userData?.memoryId as string | undefined
+          if (memId) {
+            const wp = this.world.plants.find((p) => p.id === memId)
+            if (wp && !wp.isSleepingSeed) {
+              next = {
+                kind: wp.hasPendingGift ? 'gift' : 'plant',
+                label: wp.title,
+                plantId: wp.id,
+              }
+            }
+            break
+          }
+          node = node.parent
+        }
+      }
+    }
+
+    const changed =
+      next?.kind !== this.gazeTarget?.kind ||
+      next?.plantId !== this.gazeTarget?.plantId ||
+      next?.label !== this.gazeTarget?.label
+    if (changed) {
+      this.gazeTarget = next
+      this.hooks.onGazeChange(next)
+    }
+  }
+
+  private recordPerfTelemetry(time: number): void {
+    const renderer = this.renderer
+    if (!renderer || !this.hooks.onPerfStats) return
+    if (this.perfWindowStart === 0) {
+      this.perfWindowStart = time
+      this.perfWindowFrames = 0
+      return
+    }
+    this.perfWindowFrames++
+    const elapsed = time - this.perfWindowStart
+    if (elapsed < 500) return
+    const fps = Math.round((this.perfWindowFrames * 1000) / Math.max(1, elapsed))
+    this.perfWindowStart = time
+    this.perfWindowFrames = 0
+
+    let instancedMeshes = 0
+    this.scene.traverse((obj) => {
+      if (obj instanceof THREE.InstancedMesh && obj.visible) instancedMeshes++
+    })
+
+    this.hooks.onPerfStats({
+      fps,
+      drawCalls: renderer.info.render.calls,
+      triangles: renderer.info.render.triangles,
+      activePlants: this.plantGroups.size,
+      lodDetailPlants: this.lodDetailCount,
+      instancedMeshes,
+      artStyle: this.plantArtStyle,
+      season: this.season,
+    })
   }
 }
 

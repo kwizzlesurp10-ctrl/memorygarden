@@ -1,11 +1,12 @@
 import * as THREE from 'three'
-import type { PlantStage } from '@/lib/types'
+import type { PlantStage, Season } from '@/lib/types'
 import type { PlantVisualRecipe } from '@/lib/open-world/plant-visual'
 import type { ScenePalette } from '@/lib/garden/palettes'
 import { gardenRng, seedFromGenetics } from '@/lib/garden/prng'
 import { lerpHex } from '@/lib/garden/color'
 import { TONE_DOT } from '@/lib/open-world/constants'
 import { plantStageToIndex } from '@/lib/garden/stage'
+import { computeHybridDuskAtmosphere } from '@/lib/open-world/walk-style'
 import type { GardenWorld, WorldPlant } from '@/lib/open-world/types'
 
 /** One voxel cube edge in world units (~Minecraft block scale). */
@@ -391,50 +392,97 @@ function buildPixelArtOak(
   g: THREE.Group,
   bark: THREE.MeshBasicMaterial,
   leaf: THREE.MeshBasicMaterial,
-  elder: boolean,
+  tier: 'bud' | 'bloom' | 'mature' | 'elder',
   seed: number,
 ): void {
-  const trunkH = elder ? 6 : 5
+  const trunkH = tier === 'elder' ? 6 : tier === 'mature' ? 5 : tier === 'bloom' ? 5 : 4
   for (let y = 0; y < trunkH; y++) {
     placeBlock(g, 0, y, 0, bark)
   }
   const capY = trunkH
-  if (elder) {
+
+  if (tier === 'elder') {
+    // Cardinal root buttresses ground the ancient oak silhouette from afar
+    for (const [rx, rz] of [
+      [1, 0],
+      [-1, 0],
+      [0, 1],
+      [0, -1],
+    ] as const) {
+      placeBlock(g, rx, 0, rz, bark)
+    }
     placeLeafLayer(g, capY, 3, leaf, true, seed + 40, false)
     placeLeafLayer(g, capY + 1, 3, leaf, true, seed + 41, false)
     placeLeafLayer(g, capY + 2, 3, leaf, true, seed + 42, false)
     placeLeafLayer(g, capY + 3, 2, leaf, true, seed + 43, false)
     placeLeafLayer(g, capY + 4, 2, leaf, true, seed + 44, false)
     placeLeafLayer(g, capY + 5, 1, leaf, false, seed + 45, false)
+    placeOakPlusCap(g, capY + 6, leaf)
     placeOakSideBranches(g, capY, bark, leaf, seed)
     const fruit = voxelMaterial('#d84848', '#b83838', seed + 55, 'poppy', true)
     placeBlock(g, 1, capY + 1, 0, fruit)
     placeBlock(g, -1, capY + 2, 1, fruit)
     placeBlock(g, 2, capY + 2, -1, fruit)
-  } else {
+    return
+  }
+
+  if (tier === 'mature') {
+    // Broad 5x5 mature canopy with twin basal roots and amber fruit accents
+    placeBlock(g, 1, 0, 0, bark)
+    placeBlock(g, -1, 0, 0, bark)
+    placeLeafLayer(g, capY, 2, leaf, true, seed + 30, false)
+    placeLeafLayer(g, capY + 1, 2, leaf, true, seed + 31, false)
+    placeLeafLayer(g, capY + 2, 2, leaf, true, seed + 32, true)
+    placeLeafLayer(g, capY + 3, 1, leaf, false, seed + 33, false)
+    placeOakPlusCap(g, capY + 4, leaf)
+    const fruit = voxelMaterial('#e8b838', '#d0a028', seed + 34, 'poppy', true)
+    placeBlock(g, 1, capY + 1, 1, fruit)
+    placeBlock(g, -1, capY + 2, -1, fruit)
+    return
+  }
+
+  if (tier === 'bloom') {
     placeLeafLayer(g, capY, 2, leaf, true, seed + 20)
     placeLeafLayer(g, capY + 1, 2, leaf, true, seed + 21)
     placeLeafLayer(g, capY + 2, 1, leaf, false, seed + 22)
     placeOakPlusCap(g, capY + 3, leaf)
-    const fruit = voxelMaterial('#e8b838', '#d0a028', seed + 33, 'poppy', true)
-    placeBlock(g, 1, capY + 1, 1, fruit)
-    placeBlock(g, -1, capY + 2, -1, fruit)
+    const blossom = voxelMaterial('#f4b4d0', '#ffe0ee', seed + 27, 'poppy', true)
+    placeBlock(g, 1, capY + 1, 0, blossom)
+    placeBlock(g, -1, capY + 1, 1, blossom)
+    return
   }
+
+  // 'bud' stage: compact 4-block trunk with emerging 3x3 crown & fresh top shoot
+  placeLeafLayer(g, capY, 2, leaf, true, seed + 16, true, 0.38)
+  placeLeafLayer(g, capY + 1, 1, leaf, false, seed + 17, false)
+  placeBlock(g, 0, capY + 2, 0, leaf)
 }
 
 const MUSHROOM_WALK_VOXEL_SCALE = 0.52
 
-/** Walk mushroom: 2-block stem (1×1), thin 3×3 cap with trimmed corners, small plus dome (no second cap layer). */
+/** Walk mushroom: scales clearly from petite sprout to elder tiered toadstool with companion. */
 function buildPixelArtMushroom(
   g: THREE.Group,
   stem: THREE.MeshBasicMaterial,
   cap: THREE.MeshBasicMaterial,
   seed: number,
+  stageIndex = 5,
 ): void {
-  placeBlock(g, 0, 0, 0, stem)
-  placeBlock(g, 0, 1, 0, stem)
-  const capY = 2
+  const stemH = stageIndex >= 6 ? 3 : 2
+  for (let y = 0; y < stemH; y++) {
+    placeBlock(g, 0, y, 0, stem)
+  }
+  const capY = stemH
   placeLeafLayer(g, capY, 1, cap, true, seed + 7, false)
+  if (stageIndex >= 5) {
+    // Crown dome block gives mature/elder mushrooms a fuller silhouette at distance
+    placeBlock(g, 0, capY + 1, 0, cap)
+  }
+  if (stageIndex >= 6) {
+    // Companion baby toadstool beside mature/elder stem
+    placeBlock(g, 1, 0, 1, stem)
+    placeBlock(g, 1, 1, 1, cap)
+  }
 }
 
 export function snapPlantGroupToTerrain(g: THREE.Group, terrainTop: number): void {
@@ -482,26 +530,47 @@ function buildOakTree(
   stage: PlantStage,
 ): void {
   const idx = plantStageToIndex(stage)
-  if (idx <= 1) {
+  if (idx === 0) {
+    // Seed: low soil acorn cap visible at close range
+    const seedMesh = new THREE.Mesh(boxGeo, bark)
+    seedMesh.position.set(0, 0.22 * VOXEL, 0)
+    seedMesh.scale.set(0.38 * VOXEL, 0.36 * VOXEL, 0.38 * VOXEL)
+    seedMesh.userData.voxel = true
+    g.add(seedMesh)
+    placeCrossPlantSprite(g, 0, 0, 0.32 * VOXEL, 0.38, 0.34, leaf)
+    return
+  }
+  if (idx === 1) {
     placeCrossPlantSprite(g, 0, 0, 0, 0.8, 0.56, leaf)
     return
   }
   if (idx >= 7) {
-    buildPixelArtOak(g, bark, leaf, true, seed)
+    buildPixelArtOak(g, bark, leaf, 'elder', seed)
     return
   }
-  if (idx >= 4) {
-    buildPixelArtOak(g, bark, leaf, false, seed)
+  if (idx === 6) {
+    buildPixelArtOak(g, bark, leaf, 'mature', seed)
     return
   }
-  const trunkH = 3
+  if (idx === 5) {
+    buildPixelArtOak(g, bark, leaf, 'bloom', seed)
+    return
+  }
+  if (idx === 4) {
+    buildPixelArtOak(g, bark, leaf, 'bud', seed)
+    return
+  }
+  // Distinct seedling (2) vs young (3) silhouettes
+  const trunkH = idx === 2 ? 2 : 3
   for (let y = 0; y < trunkH; y++) {
     placeBlock(g, 0, y, 0, bark)
   }
-  placeLeafLayer(g, trunkH, 1, leaf, true, seed + 18)
+  placeLeafLayer(g, trunkH, 1, leaf, true, seed + 18, false)
   if (idx >= 3) {
-    placeLeafLayer(g, trunkH + 1, 1, leaf, false, seed + 19)
+    placeLeafLayer(g, trunkH + 1, 1, leaf, false, seed + 19, false)
     placeOakPlusCap(g, trunkH + 2, leaf)
+  } else {
+    placeBlock(g, 0, trunkH + 1, 0, leaf)
   }
 }
 
@@ -516,24 +585,42 @@ function buildFlower(
 ): void {
   const idx = plantStageToIndex(stage)
   if (idx <= 0) {
-    placeBlock(g, 0, 1, 0, stem)
+    const seedMesh = new THREE.Mesh(boxGeo, stem)
+    seedMesh.position.set(0, 0.22 * VOXEL, 0)
+    seedMesh.scale.set(0.32 * VOXEL, 0.32 * VOXEL, 0.32 * VOXEL)
+    seedMesh.userData.voxel = true
+    g.add(seedMesh)
     return
   }
   if (idx === 1) {
-    placeCrossPlantSprite(g, 0, 0, 0, 0.8, 0.56, bloom)
+    placeCrossPlantSprite(g, 0, 0, 0, 0.72, 0.52, stem)
+    return
+  }
+  if (idx === 2) {
+    placeBlock(g, 0, 0, 0, stem)
+    placeCrossPlantSprite(g, 0, 0, 0.9 * VOXEL, 0.6, 0.55, bloom)
     return
   }
   if (idx >= 5) {
     const petalLight = lerpHex(petalBase, petalAccent, 0.42)
     const poppyMat = voxelMaterial(petalBase, petalLight, seed + 7, 'poppy', true)
-    placeCrossPlantSprite(g, 0, 0, 0, 0.82, 0.62, poppyMat)
+    const h = idx >= 7 ? 1.18 : idx === 6 ? 1.0 : 0.84
+    const w = idx >= 7 ? 0.86 : idx === 6 ? 0.74 : 0.62
+    placeCrossPlantSprite(g, 0, 0, 0, h, w, poppyMat)
+    if (idx >= 6) {
+      // Side companion blossom so mature/elder voxel flowers read clearly from afar
+      placeCrossPlantSprite(g, 0.35, 0.25, 0, h * 0.72, w * 0.68, bloom)
+    }
+    if (idx >= 7) {
+      placeCrossPlantSprite(g, -0.32, -0.22, 0, h * 0.66, w * 0.62, poppyMat)
+    }
     return
   }
-  const stemH = 2
+  const stemH = idx === 3 ? 1 : 2
   for (let y = 0; y < stemH; y++) {
     placeBlock(g, 0, y, 0, stem)
   }
-  placeCrossSprite(g, 0, stemH, 0, bloom, 1.2)
+  placeCrossSprite(g, 0, stemH, 0, bloom, idx === 4 ? 1.2 : 0.95)
 }
 
 function buildMushroom(
@@ -549,7 +636,7 @@ function buildMushroom(
     if (idx === 1) placeBlock(g, 0, 1, 0, cap)
     return
   }
-  buildPixelArtMushroom(g, stem, cap, seed)
+  buildPixelArtMushroom(g, stem, cap, seed, idx)
 }
 
 const MINECRAFT_BLOCK_UNIT = 1
@@ -591,15 +678,25 @@ export function minecraftAnalyticSurfaceY(x: number, z: number): number {
   return Math.max(0, Math.round(h))
 }
 
-export function applyVoxelPlantNightTint(root: THREE.Object3D, palette: ScenePalette): void {
+export function applyVoxelPlantNightTint(
+  root: THREE.Object3D,
+  palette: ScenePalette,
+  season: Season = 'spring',
+): void {
+  const atm = computeHybridDuskAtmosphere(palette, season, 'pixel-art', 24)
   const star = palette.starAlpha ?? 0
   const dusk = star > 0.18 && star < 0.72
   const twilight = star > 0.22
   const tint = dusk
-    ? new THREE.Color('#8aaa72').lerp(new THREE.Color('#e8a060'), 0.42)
+    ? new THREE.Color('#8aaa72')
+        .lerp(new THREE.Color('#e8a060'), 0.34)
+        .lerp(new THREE.Color(atm.seasonalDuskHex), atm.seasonalTintMix * 0.6)
     : new THREE.Color(twilight ? '#5a6e62' : '#ffffff')
+  if (twilight && !dusk) {
+    tint.lerp(new THREE.Color(atm.seasonalDuskHex), atm.seasonalTintMix * 0.35)
+  }
   root.traverse((obj) => {
-    if (!(obj instanceof THREE.Mesh)) return
+    if (!(obj instanceof THREE.Mesh || obj instanceof THREE.InstancedMesh)) return
     const mat = obj.material
     if (!(mat instanceof THREE.MeshBasicMaterial)) return
     if (!obj.userData.voxel) return
@@ -617,20 +714,64 @@ export function buildMinecraftSteppedHills(
   const dirt = track(voxelMaterial('#5a4332', '#3f2e22', 93, 'dirt'))
   const hillGroup = new THREE.Group()
   hillGroup.name = 'minecraft-hills'
+
+  // Performance: batch all stepped-hill voxels into 2 InstancedMeshes (grass + dirt)
+  // rather than thousands of individual Mesh draw calls.
+  const grassPositions: Array<[number, number, number]> = []
+  const dirtPositions: Array<[number, number, number]> = []
   for (let ix = -span; ix <= span; ix++) {
     for (let iz = -span; iz <= span; iz++) {
       const hy = minecraftAnalyticSurfaceY(ix, iz)
       if (hy <= 0) continue
       for (let y = 0; y < hy; y++) {
-        const mat = y === hy - 1 ? grassTop : dirt
-        const mesh = new THREE.Mesh(boxGeo, mat)
-        mesh.position.set(ix * VOXEL, (y + 0.5) * VOXEL, iz * VOXEL)
-        mesh.scale.setScalar(VOXEL)
-        mesh.userData.voxel = true
-        hillGroup.add(mesh)
+        if (y === hy - 1) {
+          grassPositions.push([ix * VOXEL, (y + 0.5) * VOXEL, iz * VOXEL])
+        } else {
+          // Skip completely buried interior dirt columns (only keep exposed rim layers)
+          const exposed =
+            minecraftAnalyticSurfaceY(ix + 1, iz) <= y ||
+            minecraftAnalyticSurfaceY(ix - 1, iz) <= y ||
+            minecraftAnalyticSurfaceY(ix, iz + 1) <= y ||
+            minecraftAnalyticSurfaceY(ix, iz - 1) <= y
+          if (exposed) {
+            dirtPositions.push([ix * VOXEL, (y + 0.5) * VOXEL, iz * VOXEL])
+          }
+        }
       }
     }
   }
+
+  const dummy = new THREE.Object3D()
+  if (grassPositions.length > 0) {
+    const grassInst = new THREE.InstancedMesh(boxGeo, grassTop, grassPositions.length)
+    grassPositions.forEach(([x, y, z], i) => {
+      dummy.position.set(x, y, z)
+      dummy.scale.setScalar(VOXEL)
+      dummy.updateMatrix()
+      grassInst.setMatrixAt(i, dummy.matrix)
+    })
+    grassInst.instanceMatrix.needsUpdate = true
+    grassInst.computeBoundingSphere()
+    grassInst.frustumCulled = true
+    grassInst.userData.voxel = true
+    hillGroup.add(grassInst)
+  }
+
+  if (dirtPositions.length > 0) {
+    const dirtInst = new THREE.InstancedMesh(boxGeo, dirt, dirtPositions.length)
+    dirtPositions.forEach(([x, y, z], i) => {
+      dummy.position.set(x, y, z)
+      dummy.scale.setScalar(VOXEL)
+      dummy.updateMatrix()
+      dirtInst.setMatrixAt(i, dummy.matrix)
+    })
+    dirtInst.instanceMatrix.needsUpdate = true
+    dirtInst.computeBoundingSphere()
+    dirtInst.frustumCulled = true
+    dirtInst.userData.voxel = true
+    hillGroup.add(dirtInst)
+  }
+
   root.add(hillGroup)
   return (x, z) => minecraftAnalyticSurfaceY(Math.round(x), Math.round(z))
 }
@@ -911,6 +1052,9 @@ export function minecraftGrassTufts(
   const span = 38
   const count = 52
   const placed: Array<{ x: number; z: number }> = []
+  const brightMatrices: THREE.Matrix4[] = []
+  const darkMatrices: THREE.Matrix4[] = []
+  const dummy = new THREE.Object3D()
   let i = 0
   let attempts = 0
   while (i < count && attempts < count * 12) {
@@ -919,20 +1063,33 @@ export function minecraftGrassTufts(
     const z = (rng() * 2 - 1) * span
     if (Math.hypot(x - world.pond.x, z - world.pond.z) < world.pond.radius + 0.5) continue
     if (placed.some((p) => Math.hypot(p.x - x, p.z - z) < 1.8)) continue
-    const mat = rng() > 0.45 ? grassBright : grassDark
+    const useBright = rng() > 0.45
     const topY = topBlocks(x, z) * VOXEL
     const tall = 0.32 + rng() * 0.38
     for (const rotY of [0, Math.PI / 2]) {
-      const blade = new THREE.Mesh(planeGeo, mat)
-      blade.position.set(x, topY + tall / 2, z)
-      blade.scale.set(0.42, tall, 1)
-      blade.rotation.y = rotY
-      blade.userData.voxel = true
-      blade.userData.grassTuft = true
-      root.add(blade)
+      dummy.position.set(x, topY + tall / 2, z)
+      dummy.rotation.set(0, rotY, 0)
+      dummy.scale.set(0.42, tall, 1)
+      dummy.updateMatrix()
+      ;(useBright ? brightMatrices : darkMatrices).push(dummy.matrix.clone())
     }
     placed.push({ x, z })
     i++
+  }
+
+  for (const [mats, mat] of [
+    [brightMatrices, grassBright],
+    [darkMatrices, grassDark],
+  ] as const) {
+    if (mats.length === 0) continue
+    const inst = new THREE.InstancedMesh(planeGeo, mat, mats.length)
+    mats.forEach((m, idx) => inst.setMatrixAt(idx, m))
+    inst.instanceMatrix.needsUpdate = true
+    inst.computeBoundingSphere()
+    inst.frustumCulled = true
+    inst.userData.voxel = true
+    inst.userData.grassTuft = true
+    root.add(inst)
   }
 }
 

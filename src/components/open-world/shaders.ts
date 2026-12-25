@@ -359,6 +359,7 @@ export function createReflectiveWaterMaterial(
   palette: ScenePalette,
   pondCenter: { x: number; z: number },
   pondRadius: number,
+  styleSoftness = 0.78,
 ): THREE.ShaderMaterial {
   const { sunDir, moonDir, sunIntensity, moonIntensity } = celestialDirections(palette)
   return new THREE.ShaderMaterial({
@@ -380,6 +381,7 @@ export function createReflectiveWaterMaterial(
       uPondCenter: { value: new THREE.Vector2(pondCenter.x, pondCenter.z) },
       uPondRadius: { value: pondRadius },
       uStarAlpha: { value: palette.starAlpha ?? 0 },
+      uStyleSoftness: { value: styleSoftness },
     },
     vertexShader: /* glsl */ `
       uniform float uTime;
@@ -411,6 +413,7 @@ export function createReflectiveWaterMaterial(
       uniform vec2 uPondCenter;
       uniform float uPondRadius;
       uniform float uStarAlpha;
+      uniform float uStyleSoftness;
 
       varying vec3 vWorldPos;
       varying vec2 vUv;
@@ -433,12 +436,13 @@ export function createReflectiveWaterMaterial(
         float normR = dist / max(0.001, organicR);
         if (normR > 1.02) discard;
 
-        // Analytical normal via finite differences — crisp shimmering liquid ripples
+        // Analytical normal via finite differences — style-parameterized ripple softness
         float eps = 0.055;
         float hC = waveHeight(vWorldPos.xz, uTime);
         float hX = waveHeight(vWorldPos.xz + vec2(eps, 0.0), uTime);
         float hZ = waveHeight(vWorldPos.xz + vec2(0.0, eps), uTime);
-        vec3 N = normalize(vec3((hC - hX) * 0.72, 1.0, (hC - hZ) * 0.72));
+        float normalStrength = mix(0.84, 0.56, clamp(uStyleSoftness, 0.0, 1.0));
+        vec3 N = normalize(vec3((hC - hX) * normalStrength, 1.0, (hC - hZ) * normalStrength));
 
         vec3 V = normalize(cameraPosition - vWorldPos);
         float NoV = max(dot(N, V), 0.0);
@@ -491,13 +495,15 @@ export function createReflectiveWaterMaterial(
         float flicker = 0.88 + 0.12 * sin(uTime * 5.2 + vWorldPos.x * 2.0);
         col += vec3(1.0, 0.72, 0.34) * candleGlow * (0.2 + uStarAlpha * 0.48) * flicker;
 
-        // Delicate shoreline lapping shimmer
+        // Delicate shoreline lapping shimmer & painterly watercolor wash edge
         float edgeWave = sin(angle * 12.0 + uTime * 1.7) * 0.015;
-        float foamBand = smoothstep(0.91 + edgeWave, 0.97 + edgeWave, normR) * (1.0 - smoothstep(0.975, 1.02, normR));
-        col = mix(col, mix(uRippleColor, vec3(0.9, 0.96, 1.0), 0.35), foamBand * 0.28);
+        float featherStart = mix(0.92, 0.84, clamp(uStyleSoftness, 0.0, 1.0));
+        float foamBand = smoothstep(featherStart + edgeWave, 0.97 + edgeWave, normR) * (1.0 - smoothstep(0.975, 1.02, normR));
+        col = mix(col, mix(uRippleColor, vec3(0.9, 0.96, 1.0), 0.35), foamBand * mix(0.24, 0.36, uStyleSoftness));
 
         // Translucent liquid glass so koi fish underneath remain clearly visible
-        float alpha = smoothstep(1.02, 0.86, normR) * mix(0.84, 0.74, depthFactor * 0.35);
+        float edgeFadeInner = mix(0.9, 0.79, clamp(uStyleSoftness, 0.0, 1.0));
+        float alpha = smoothstep(1.02, edgeFadeInner, normR) * mix(0.84, 0.74, depthFactor * 0.35);
         gl_FragColor = vec4(col, alpha);
       }
     `,
@@ -508,9 +514,11 @@ export function updateReflectiveWaterUniforms(
   mat: THREE.ShaderMaterial,
   palette: ScenePalette,
   timeSec?: number,
+  styleSoftness?: number,
 ): void {
   const u = mat.uniforms
   if (timeSec !== undefined) u.uTime.value = timeSec
+  if (styleSoftness !== undefined && u.uStyleSoftness) u.uStyleSoftness.value = styleSoftness
   const { sunDir, moonDir, sunIntensity, moonIntensity } = celestialDirections(palette)
   ;(u.uShallowColor.value as THREE.Color).set(palette.waterTint[0] ?? '#6bb8c9')
   ;(u.uDeepColor.value as THREE.Color).set(palette.waterTint[1] ?? '#143347')

@@ -4,6 +4,7 @@ import { createVoxelPlantGroup } from './minecraft-visual'
 import { gardenRng, seedFromGenetics } from '@/lib/garden/prng'
 import { plantStageToIndex } from '@/lib/garden/stage'
 import type { PlantVisualRecipe } from '@/lib/open-world/plant-visual'
+import { getWalkStyleProfile } from '@/lib/open-world/walk-style'
 import type { WorldPlant } from '@/lib/open-world/types'
 import { TRUNK_DAY } from '@/lib/garden/plant-visual-spec'
 import { getSoftHaloTexture } from './atmosphere'
@@ -28,6 +29,39 @@ const geo = {
 Object.values(geo).forEach((g) => {
   g.userData.isSharedStatic = true
 })
+
+const sharedGiftShadowMat = new THREE.MeshBasicMaterial({
+  color: '#090710',
+  transparent: true,
+  opacity: 0.28,
+  depthWrite: false,
+})
+sharedGiftShadowMat.userData.isSharedStatic = true
+
+function markLodDetail(obj: THREE.Object3D): void {
+  obj.userData.lodDetail = true
+}
+
+/** Collect direct references once at build time so tick() never traverses 80+ plant subtrees. */
+function indexPlantRuntimeHandles(group: THREE.Group): void {
+  const lodDetails: THREE.Object3D[] = []
+  const presenceRings: THREE.Mesh[] = []
+  const presenceHalos: THREE.Sprite[] = []
+  const giftGroups: THREE.Group[] = []
+
+  group.traverse((obj) => {
+    if (obj.userData?.lodDetail) lodDetails.push(obj)
+    if (obj instanceof THREE.Mesh && obj.userData?.isPresenceRing) presenceRings.push(obj)
+    if (obj instanceof THREE.Sprite && obj.userData?.isPresenceHalo) presenceHalos.push(obj)
+    if (obj instanceof THREE.Group && obj.userData?.isGiftGroup) giftGroups.push(obj)
+  })
+
+  group.userData.lodDetails = lodDetails
+  group.userData.presenceRings = presenceRings
+  group.userData.presenceHalos = presenceHalos
+  group.userData.giftGroups = giftGroups
+  group.userData.lodHigh = true
+}
 
 function mat(
   color: string,
@@ -141,6 +175,7 @@ function addTreeCanopyBlobs(
     const r = lump.rr * 0.22
     dab.scale.set(r * 1.05, r * 0.7, r)
     dab.position.set(lump.x, lump.y + lump.rr * 0.12, lump.z)
+    markLodDetail(dab)
     g.add(dab)
   }
 }
@@ -458,19 +493,30 @@ function addGiftMeshes(
   const gifts = plant.activeGifts
   if (!gifts || gifts.length === 0) return
 
-  for (const gift of gifts) {
+  // Keep gifts nestled outside the trunk/collar footprint across all growth stages (seed -> elder)
+  const minClearance = Math.max(0.3, plant.radius * 0.68 + 0.14)
+
+  gifts.forEach((gift, idx) => {
     const giftGroup = new THREE.Group()
     giftGroup.name = `gift:${gift.id}`
     giftGroup.userData.giftId = gift.id
     giftGroup.userData.giftType = gift.giftType
+    giftGroup.userData.isGiftGroup = true
+    giftGroup.userData.giftPhase = idx * 1.37
 
-    const ang = gift.positionOffset?.angle ?? 0.6
-    const dist = Math.max(0.24, gift.positionOffset?.distance ?? 0.3)
+    const ang = gift.positionOffset?.angle ?? 0.6 + idx * 1.2
+    const dist = Math.max(minClearance, (gift.positionOffset?.distance ?? 0.34) + idx * 0.08)
     const gx = Math.cos(ang) * dist
     const gz = Math.sin(ang) * dist
 
+    // Soft contact shadow disc grounding every 3D gift at the plant base
+    const shadowDisc = new THREE.Mesh(geo.disk, sharedGiftShadowMat)
+    shadowDisc.rotation.x = -Math.PI / 2
+    shadowDisc.scale.setScalar(gift.giftType === 'paper_lantern' ? 0.11 : 0.095)
+    shadowDisc.position.y = 0.012
+    giftGroup.add(shadowDisc)
+
     if (gift.giftType === 'blossom_note') {
-      // Origami folded blossom note with soft aura ring
       const noteMat = mat('#fdf2f8', {
         emissive: recipe.bloom,
         emissiveIntensity: 0.55,
@@ -479,8 +525,8 @@ function addGiftMeshes(
       for (let p = 0; p < 4; p++) {
         const pAng = (p / 4) * Math.PI * 2
         const fold = new THREE.Mesh(geo.cone, noteMat)
-        fold.scale.set(0.032, 0.065, 0.015)
-        fold.position.set(Math.cos(pAng) * 0.025, 0.08, Math.sin(pAng) * 0.025)
+        fold.scale.set(0.036, 0.072, 0.016)
+        fold.position.set(Math.cos(pAng) * 0.028, 0.085, Math.sin(pAng) * 0.028)
         fold.rotation.y = -pAng + Math.PI / 2
         fold.rotation.x = 0.55
         giftGroup.add(fold)
@@ -489,18 +535,17 @@ function addGiftMeshes(
         geo.ring,
         mat(recipe.bloom, {
           emissive: recipe.bloom,
-          emissiveIntensity: 0.6,
+          emissiveIntensity: 0.65,
           transparent: true,
           opacity: 0.5,
         }),
       )
       auraRing.rotation.x = -Math.PI / 2
-      auraRing.scale.setScalar(0.085)
+      auraRing.scale.setScalar(0.1)
       auraRing.position.y = 0.02
       giftGroup.add(auraRing)
       giftGroup.position.set(gx, 0, gz)
     } else if (gift.giftType === 'paper_lantern') {
-      // Warm glowing paper lantern at plant base
       const woodCapMat = mat('#3e2723', { roughness: 0.85 })
       const lanternMat = mat('#ffedd5', {
         emissive: '#ff9933',
@@ -508,63 +553,75 @@ function addGiftMeshes(
         roughness: 0.25,
       })
       const base = new THREE.Mesh(geo.stem, woodCapMat)
-      base.scale.set(0.055, 0.02, 0.055)
-      base.position.y = 0.02
+      base.scale.set(0.06, 0.022, 0.06)
+      base.position.y = 0.022
       giftGroup.add(base)
 
       const core = new THREE.Mesh(geo.stem, lanternMat)
-      core.scale.set(0.05, 0.12, 0.05)
-      core.position.y = 0.09
+      core.scale.set(0.054, 0.13, 0.054)
+      core.position.y = 0.095
       giftGroup.add(core)
 
       const roof = new THREE.Mesh(geo.cone, woodCapMat)
-      roof.scale.set(0.07, 0.04, 0.07)
-      roof.position.y = 0.165
+      roof.scale.set(0.075, 0.044, 0.075)
+      roof.position.y = 0.175
       giftGroup.add(roof)
       giftGroup.position.set(gx, 0, gz)
     } else if (gift.giftType === 'dew_vial') {
-      // Translucent cyan glass vial nestled in soil loam
       const vialGlassMat = mat('#67e8f9', {
         emissive: '#22d3ee',
-        emissiveIntensity: 0.75,
+        emissiveIntensity: 0.82,
         roughness: 0.12,
         metalness: 0.15,
         transparent: true,
-        opacity: 0.86,
+        opacity: 0.88,
       })
       const corkMat = mat('#a16207', { roughness: 0.9 })
       const vial = new THREE.Mesh(geo.stem, vialGlassMat)
-      vial.scale.set(0.032, 0.1, 0.032)
-      vial.position.y = 0.06
-      vial.rotation.z = 0.22
+      vial.scale.set(0.036, 0.115, 0.036)
+      vial.position.y = 0.068
+      vial.rotation.z = 0.2
       giftGroup.add(vial)
 
       const stopper = new THREE.Mesh(geo.stem, corkMat)
-      stopper.scale.set(0.022, 0.025, 0.022)
-      stopper.position.set(-0.012, 0.115, 0)
-      stopper.rotation.z = 0.22
+      stopper.scale.set(0.024, 0.028, 0.024)
+      stopper.position.set(-0.012, 0.13, 0)
+      stopper.rotation.z = 0.2
       giftGroup.add(stopper)
+
+      const dewGlow = new THREE.Mesh(
+        geo.ring,
+        mat('#67e8f9', {
+          emissive: '#22d3ee',
+          emissiveIntensity: 0.7,
+          transparent: true,
+          opacity: 0.42,
+        }),
+      )
+      dewGlow.rotation.x = -Math.PI / 2
+      dewGlow.scale.setScalar(0.09)
+      dewGlow.position.y = 0.018
+      giftGroup.add(dewGlow)
       giftGroup.position.set(gx, 0, gz)
     } else {
-      // Wind chime suspended beside canopy
       const canopyDiskMat = mat('#543825', { roughness: 0.8 })
       const chimeMetalMat = mat('#e2e8f0', {
         emissive: '#93c5fd',
-        emissiveIntensity: 0.3,
+        emissiveIntensity: 0.35,
         roughness: 0.2,
         metalness: 0.85,
       })
-      const hangY = Math.max(0.28, recipe.stemHeight * 0.65)
+      const hangY = Math.max(0.32, recipe.stemHeight * 0.65)
       const topDisk = new THREE.Mesh(geo.disk, canopyDiskMat)
       topDisk.rotation.x = Math.PI / 2
-      topDisk.scale.setScalar(0.045)
+      topDisk.scale.setScalar(0.048)
       topDisk.position.y = hangY
       giftGroup.add(topDisk)
 
       for (let t = 0; t < 4; t++) {
         const tAng = (t / 4) * Math.PI * 2
         const tube = new THREE.Mesh(geo.stem, chimeMetalMat)
-        const tubeLen = 0.07 + (t % 2) * 0.02
+        const tubeLen = 0.075 + (t % 2) * 0.02
         tube.scale.set(0.006, tubeLen, 0.006)
         tube.position.set(
           Math.cos(tAng) * 0.028,
@@ -577,7 +634,71 @@ function addGiftMeshes(
     }
 
     g.add(giftGroup)
-  }
+  })
+}
+
+/**
+ * Adds a gentle proximity-reactive ground ring + soft bokeh halo when a plant has
+ * an unread reflection or an unopened 3D gift. Engine modulates opacity on approach.
+ */
+function addProximityPresenceCue(g: THREE.Group, plant: WorldPlant, recipe: PlantVisualRecipe): void {
+  const hasGift = Boolean(plant.hasPendingGift || (plant.activeGifts && plant.activeGifts.length > 0))
+  const hasUnread = Boolean(plant.hasUnreadReflection)
+  if (!hasGift && !hasUnread) return
+
+  const accentHex = hasGift ? '#fbbf24' : '#93c5fd'
+  const ringMat = mat(accentHex, {
+    emissive: accentHex,
+    emissiveIntensity: hasGift ? 0.85 : 0.72,
+    transparent: true,
+    opacity: hasGift ? 0.22 : 0.16,
+  })
+  ringMat.depthWrite = false
+
+  const ring = new THREE.Mesh(geo.ring, ringMat)
+  ring.rotation.x = -Math.PI / 2
+  const ringRadius = Math.max(0.42, Math.min(1.35, plant.radius * 0.95 + 0.24))
+  ring.scale.setScalar(ringRadius)
+  ring.position.y = 0.026
+  ring.userData.isPresenceRing = true
+  ring.userData.presenceKind = hasGift ? 'gift' : 'reflection'
+  ring.userData.baseOpacity = hasGift ? 0.24 : 0.16
+  g.add(ring)
+
+  const haloMat = new THREE.SpriteMaterial({
+    map: getSoftHaloTexture(),
+    color: new THREE.Color(accentHex),
+    transparent: true,
+    opacity: hasGift ? 0.26 : 0.18,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    toneMapped: false,
+  })
+  const halo = new THREE.Sprite(haloMat)
+  const haloSize = Math.max(0.55, Math.min(1.4, recipe.canopyRadius * 1.15))
+  halo.scale.set(haloSize, haloSize, 1)
+  halo.position.set(0, Math.min(1.65, Math.max(0.32, recipe.stemHeight * 0.65)), 0)
+  halo.userData.isPresenceHalo = true
+  halo.userData.presenceKind = hasGift ? 'gift' : 'reflection'
+  halo.userData.baseOpacity = hasGift ? 0.26 : 0.18
+  g.add(halo)
+}
+
+/** Applies subtle roughness, luminance, and metallic character for the active MemoryGarden art style. */
+export function applyWalkStyleToPlantGroup(group: THREE.Group, style?: ArtStyle): void {
+  const profile = getWalkStyleProfile(style)
+  if (profile.isVoxel) return
+  group.traverse((obj: THREE.Object3D) => {
+    if (obj instanceof THREE.Mesh && obj.material instanceof THREE.MeshStandardMaterial) {
+      if (obj.userData?.isPresenceRing || obj.material.userData?.isSharedStatic) return
+      obj.material.color.multiplyScalar(profile.colorLift)
+      obj.material.roughness = Math.max(0.18, Math.min(1, obj.material.roughness + profile.roughnessBias))
+      obj.material.metalness *= profile.metalnessScale
+      if (profile.preferFlatShading) {
+        obj.material.flatShading = true
+      }
+    }
+  })
 }
 
 export function createPlantGroup(
@@ -588,6 +709,8 @@ export function createPlantGroup(
   if (artStyle === 'pixel-art') {
     const voxel = createVoxelPlantGroup(plant, recipe)
     addGiftMeshes(voxel, plant, recipe)
+    addProximityPresenceCue(voxel, plant, recipe)
+    indexPlantRuntimeHandles(voxel)
     return voxel
   }
 
@@ -665,6 +788,8 @@ export function createPlantGroup(
     g.add(new THREE.Points(moteGeo, moteMat))
 
     addGiftMeshes(g, plant, recipe)
+    addProximityPresenceCue(g, plant, recipe)
+    indexPlantRuntimeHandles(g)
     g.position.set(plant.x, 0, plant.z)
     g.userData.baseScale = 1
     return g
@@ -764,6 +889,9 @@ export function createPlantGroup(
   if (isTreeEarly) {
     addTreeSeedSprout(g, plant, recipe, stemMat, leafMat, leafAltMat, leafHighlightMat, soilMat, rng)
     addGiftMeshes(g, plant, recipe)
+    addProximityPresenceCue(g, plant, recipe)
+    applyWalkStyleToPlantGroup(g, artStyle)
+    indexPlantRuntimeHandles(g)
     g.position.set(plant.x, 0, plant.z)
     g.userData.baseScale = 1
     return g
@@ -791,6 +919,7 @@ export function createPlantGroup(
       const dist = moundRadius * (0.35 + rng() * 0.45)
       pebble.scale.set(0.035 + rng() * 0.025, 0.02 + rng() * 0.015, 0.03 + rng() * 0.02)
       pebble.position.set(Math.cos(ang) * dist, 0.025, Math.sin(ang) * dist)
+      markLodDetail(pebble)
       g.add(pebble)
     }
   }
@@ -837,6 +966,7 @@ export function createPlantGroup(
       blending: THREE.AdditiveBlending,
     })
     const motes = new THREE.Points(moteGeo, moteMat)
+    markLodDetail(motes)
     g.add(motes)
   }
 
@@ -868,6 +998,9 @@ export function createPlantGroup(
     seedPod.position.y = 0.048
     g.add(seedPod)
     addGiftMeshes(g, plant, recipe)
+    addProximityPresenceCue(g, plant, recipe)
+    applyWalkStyleToPlantGroup(g, artStyle)
+    indexPlantRuntimeHandles(g)
     g.position.set(plant.x, 0, plant.z)
     g.userData.baseScale = 1
     return g
@@ -891,6 +1024,9 @@ export function createPlantGroup(
       rng,
     )
     addGiftMeshes(g, plant, recipe)
+    addProximityPresenceCue(g, plant, recipe)
+    applyWalkStyleToPlantGroup(g, artStyle)
+    indexPlantRuntimeHandles(g)
     g.position.set(plant.x, 0, plant.z)
     g.userData.baseScale = 1
     return g
@@ -943,10 +1079,14 @@ export function createPlantGroup(
       const dew = new THREE.Mesh(geo.sphere, dewMat)
       dew.scale.setScalar(0.018)
       dew.position.set(0, h + 0.035, 0)
+      markLodDetail(dew)
       g.add(dew)
     }
 
     addGiftMeshes(g, plant, recipe)
+    addProximityPresenceCue(g, plant, recipe)
+    applyWalkStyleToPlantGroup(g, artStyle)
+    indexPlantRuntimeHandles(g)
     g.position.set(plant.x, 0, plant.z)
     g.userData.baseScale = 1
     return g
@@ -1019,6 +1159,7 @@ export function createPlantGroup(
         const dist = recipe.canopyRadius * (0.35 + rng() * 0.35)
         fruit.scale.setScalar(0.045 + rng() * 0.02)
         fruit.position.set(Math.cos(ang) * dist, canopyY + recipe.canopyRadius * 0.15, Math.sin(ang) * dist)
+        markLodDetail(fruit)
         g.add(fruit)
       }
     }
@@ -1061,6 +1202,7 @@ export function createPlantGroup(
         canopyY + recipe.canopyRadius * 0.55 - dist * 0.25,
         Math.sin(ang) * dist,
       )
+      markLodDetail(dot)
       g.add(dot)
     }
 
@@ -1279,6 +1421,7 @@ export function createPlantGroup(
         canopyY * 0.6 + rng() * recipe.canopyRadius * 0.5,
         Math.sin(ang) * dist,
       )
+      markLodDetail(berry)
       g.add(berry)
     }
   } else {
@@ -1357,17 +1500,21 @@ export function createPlantGroup(
   }
 
   addGiftMeshes(g, plant, recipe)
+  addProximityPresenceCue(g, plant, recipe)
+  applyWalkStyleToPlantGroup(g, artStyle)
+  indexPlantRuntimeHandles(g)
   g.position.set(plant.x, 0, plant.z)
   g.userData.baseScale = 1
   return g
 }
 
 export function disposePlantGroup(group: THREE.Group): void {
-  if (group.userData.voxelPlant) return
+  const isVoxel = Boolean(group.userData.voxelPlant)
   group.traverse((obj: THREE.Object3D) => {
+    if (isVoxel && obj.userData?.voxel) return
     if (obj instanceof THREE.Sprite) {
       const sm = obj.material as THREE.SpriteMaterial
-      if (sm.map && sm.map !== flowerGlowTexture) sm.map.dispose()
+      if (sm.map && sm.map !== flowerGlowTexture && sm.map !== getSoftHaloTexture()) sm.map.dispose()
       sm.dispose()
       return
     }
