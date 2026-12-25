@@ -48,8 +48,8 @@ export function PlantStyleCustomizer({
 
   return (
     <Dialog open={open} onOpenChange={(isOpen) => !isOpen && onClose()}>
-      <DialogContent className="max-w-lg">
-        <DialogHeader>
+      <DialogContent className="flex max-h-[min(90dvh,calc(100dvh-2rem))] max-w-lg flex-col gap-0 overflow-hidden p-0">
+        <DialogHeader className="shrink-0 px-6 pt-6 pb-3 pr-12">
           <DialogTitle className="flex items-center gap-2">
             <Palette size={24} weight="duotone" className="text-primary" />
             Plant Art Style
@@ -59,7 +59,10 @@ export function PlantStyleCustomizer({
           </DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-4 py-2">
+        <div
+          className="min-h-0 flex-1 space-y-4 overflow-y-auto px-6 py-3"
+          data-testid="plant-style-scroll-body"
+        >
           <div>
             <Label className="mb-2 block">Art Style</Label>
             <div className="grid grid-cols-2 gap-2">
@@ -113,7 +116,7 @@ export function PlantStyleCustomizer({
           </div>
         </div>
 
-        <div className="flex gap-3">
+        <div className="flex shrink-0 gap-3 border-t border-border px-6 py-4">
           <Button variant="outline" onClick={onClose} className="flex-1">
             Cancel
           </Button>

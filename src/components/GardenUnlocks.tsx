@@ -69,8 +69,8 @@ export function GardenUnlocks({
 
   return (
     <Dialog open={open} onOpenChange={(isOpen) => !isOpen && onClose()}>
-      <DialogContent className="max-w-2xl max-h-[85vh] p-0 overflow-hidden">
-        <DialogHeader className="px-6 pt-6 pb-2">
+      <DialogContent className="flex max-h-[min(85dvh,calc(100dvh-2rem))] max-w-2xl flex-col gap-0 overflow-hidden p-0">
+        <DialogHeader className="shrink-0 px-6 pt-6 pb-2 pr-12">
           <DialogTitle className="flex items-center gap-2">
             <Trophy size={24} weight="duotone" className="text-primary" />
             Garden Collection
@@ -81,7 +81,7 @@ export function GardenUnlocks({
         </DialogHeader>
 
         {/* Currency display */}
-        <div className="px-6 pb-2">
+        <div className="shrink-0 px-6 pb-2">
           <div className="grid grid-cols-4 gap-2">
             {(['dew', 'sunlight', 'pollen', 'starlight'] as const).map((currency) => {
               const info = getCurrencyInfo(currency)
@@ -103,7 +103,7 @@ export function GardenUnlocks({
         </div>
 
         {!hasStarlightPack && onPurchaseStarlightPack && (
-          <div className="px-6 pb-3">
+          <div className="shrink-0 px-6 pb-3">
             <div className="rounded-xl border border-primary/20 bg-primary/5 p-4 flex flex-col sm:flex-row sm:items-center gap-3">
               <div className="flex-1 min-w-0">
                 <p className="text-sm font-semibold">{starlight.name}</p>
@@ -124,8 +124,8 @@ export function GardenUnlocks({
           </div>
         )}
 
-        <Tabs defaultValue="palettes" className="flex-1 flex flex-col min-h-0">
-          <div className="px-6">
+        <Tabs defaultValue="palettes" className="flex min-h-0 flex-1 flex-col">
+          <div className="shrink-0 px-6">
             <TabsList className="w-full">
               <TabsTrigger value="palettes" className="flex-1">Palettes</TabsTrigger>
               <TabsTrigger value="patterns" className="flex-1">Patterns</TabsTrigger>
@@ -134,7 +134,7 @@ export function GardenUnlocks({
             </TabsList>
           </div>
 
-          <ScrollArea className="flex-1 px-6 pb-6">
+          <ScrollArea className="min-h-0 flex-1 px-6 pb-6">
             <TabsContent value="palettes" className="mt-4 space-y-2">
               {palettes.map((item) => (
                 <UnlockItem key={item.id} item={item} unlocked={isUnlocked(item)} />
