@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import {
   buildVesperCatalog,
@@ -97,5 +99,28 @@ describe('VESPER catalog, presets, and audio analyzer', () => {
     expect(formatVesperTime(225)).toBe('3:45')
     expect(formatVesperTime(-3)).toBe('0:00')
     expect(formatVesperTime(Number.NaN)).toBe('0:00')
+  })
+
+  it('allows VESPER media streaming in vercel.json Content-Security-Policy media-src', () => {
+    const raw = readFileSync(resolve(process.cwd(), 'vercel.json'), 'utf8')
+    const config = JSON.parse(raw) as {
+      headers?: Array<{ headers?: Array<{ key: string; value: string }> }>
+    }
+    const cspHeader = config.headers
+      ?.flatMap((rule) => rule.headers ?? [])
+      .find((h) => h.key.toLowerCase() === 'content-security-policy')
+
+    expect(cspHeader).toBeDefined()
+    const directives = (cspHeader?.value ?? '')
+      .split(';')
+      .map((part) => part.trim())
+      .filter(Boolean)
+    const mediaSrc = directives.find((d) => d.startsWith('media-src '))
+
+    expect(mediaSrc).toBeDefined()
+    expect(mediaSrc).toContain("'self'")
+    expect(mediaSrc).toContain('blob:')
+    expect(mediaSrc).toContain('data:')
+    expect(mediaSrc).toContain(DEFAULT_VESPER_MEDIA_BASE)
   })
 })
