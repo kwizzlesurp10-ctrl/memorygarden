@@ -83,6 +83,13 @@ export interface WorldBed {
   radius: number
 }
 
+export interface WorldPortal {
+  x: number
+  z: number
+  yaw: number
+  radius: number
+}
+
 export interface GardenWorld {
   bounds: WorldBounds
   spawn: { x: number; z: number; yaw: number }
@@ -93,6 +100,7 @@ export interface GardenWorld {
   gate: Vec2
   beds: WorldBed[]
   sanctuaryCircle?: WorldCircle
+  vesperPortal?: WorldPortal
   hasGardenBonds?: boolean
   bondPartnerName?: string
   groveMilestone?: GroveProjectMilestone

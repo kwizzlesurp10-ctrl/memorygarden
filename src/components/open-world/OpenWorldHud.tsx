@@ -16,7 +16,7 @@ import {
 import type { PlayerState, WorldPlant, GardenWorld } from '@/lib/open-world/types'
 import type { WalkWeatherMode } from './enhancements'
 
-export type ScenicBookmarkId = 'pergola' | 'pond' | 'sanctuary'
+export type ScenicBookmarkId = 'pergola' | 'pond' | 'sanctuary' | 'vesper'
 import type { GardenGiftType } from '@/lib/types'
 import type { PlantHealthStatus } from '@/lib/tending-logic'
 import { GIFT_METADATA } from '@/lib/garden-gifts'
@@ -57,6 +57,8 @@ interface OpenWorldHudProps {
   onCycleWeather?: () => void
   soundEnabled?: boolean
   onToggleSound?: () => void
+  nearVesperPortal?: boolean
+  onEnterVesper?: () => void
 }
 
 const ATMOSPHERE_PRESETS: Array<{ id: string; label: string; hour: number }> = [
@@ -101,6 +103,8 @@ export function OpenWorldHud({
   onCycleWeather,
   soundEnabled = false,
   onToggleSound,
+  nearVesperPortal = false,
+  onEnterVesper,
 }: OpenWorldHudProps) {
   if (captureMode) return null
   const groveMilestone = world.groveMilestone
@@ -224,13 +228,18 @@ export function OpenWorldHud({
                   { id: 'pergola', label: 'Gate' },
                   { id: 'pond', label: 'Koi Pond' },
                   { id: 'sanctuary', label: 'Sanctuary' },
+                  { id: 'vesper', label: 'VESPER' },
                 ] as const
               ).map((bm) => (
                 <button
                   key={bm.id}
                   type="button"
                   onClick={() => onSelectBookmark(bm.id)}
-                  className="rounded-full px-2.5 py-1 text-[11px] font-medium text-[#f0e7da]/78 hover:text-[#fff8ee] hover:bg-white/12 transition-colors"
+                  className={`rounded-full px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                    bm.id === 'vesper'
+                      ? 'text-[#c6a0ff] hover:text-[#eef3ff] hover:bg-[#c6a0ff]/20'
+                      : 'text-[#f0e7da]/78 hover:text-[#fff8ee] hover:bg-white/12'
+                  }`}
                 >
                   {bm.label}
                 </button>
@@ -347,7 +356,30 @@ export function OpenWorldHud({
         </div>
       ) : null}
 
-      {canHarvestDew && !nearby && !webglFailed ? (
+      {nearVesperPortal && !nearby && !webglFailed && onEnterVesper ? (
+        <div
+          className="pointer-events-auto absolute bottom-28 left-1/2 w-[min(92vw,420px)] -translate-x-1/2 overflow-hidden rounded-2xl border border-[#c6a0ff]/45 bg-[#090814]/82 p-4 text-center shadow-2xl backdrop-blur-md"
+          data-testid="vesper-portal-prompt"
+        >
+          <div className="flex items-center justify-center gap-1.5 text-[11px] font-semibold uppercase tracking-widest text-[#c6a0ff]">
+            <span>✦</span>
+            <span>VESPER · Sonic Sanctuary</span>
+          </div>
+          <p className="mt-1 text-sm text-[#eef3ff]/90">
+            Step through the Resonance Archway into a walkable 3D visual music world for{' '}
+            <span className="font-medium text-[#8ab4ff]">Nocturnal Transmissions</span>.
+          </p>
+          <button
+            type="button"
+            onClick={onEnterVesper}
+            className="mt-3 inline-flex items-center gap-2 rounded-full bg-[#c6a0ff] hover:bg-[#d8bcff] px-4 py-1.5 text-xs font-semibold text-[#120b22] transition-colors shadow-md"
+          >
+            {coarse ? 'Enter VESPER 3D Experience' : 'E · Enter VESPER 3D Experience'}
+          </button>
+        </div>
+      ) : null}
+
+      {canHarvestDew && !nearby && !nearVesperPortal && !webglFailed ? (
         <div className="pointer-events-auto absolute bottom-28 left-1/2 w-[min(92vw,400px)] -translate-x-1/2 overflow-hidden rounded-2xl border border-emerald-400/40 bg-black/65 p-4 text-center shadow-2xl backdrop-blur-md">
           <div className="flex items-center justify-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-emerald-300">
             <span>✨</span>

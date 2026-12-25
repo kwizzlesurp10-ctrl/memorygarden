@@ -27,6 +27,7 @@ import { WALK_SYNTHETIC_POND } from '@/lib/open-world/walk-pond-capture'
 import type { Cc0ModelId } from '@/lib/open-world/cc0-catalog'
 import { Cc0SceneryLayer, defaultCc0GardenSeed } from './cc0-scenery'
 import { GardenAtmosphereLayer, getSoftHaloTexture, guidedStrollPose } from './atmosphere'
+import { VesperPortalLandmark } from './vesper/VesperPortalLandmark'
 import type { WalkWeatherMode } from './enhancements'
 import { playWaterSfx } from '@/lib/water-sound'
 import {
@@ -40,6 +41,8 @@ export interface EngineHooks {
   onInteract: (plant: WorldPlant) => void
   onWater?: (plant: WorldPlant) => void
   onPondInteract?: () => void
+  onVesperPortalProximity?: (near: boolean) => void
+  onVesperPortalInteract?: () => void
 }
 
 interface WaterArc {
@@ -96,6 +99,8 @@ export class OpenWorldEngine {
 
   private cc0Scenery: Cc0SceneryLayer | null = null
   private atmosphere: GardenAtmosphereLayer | null = null
+  private vesperPortalLandmark: VesperPortalLandmark | null = null
+  private nearVesperPortal = false
   private composer: EffectComposer | null = null
   private bloomPass: UnrealBloomPass | null = null
   private guidedStroll = false
@@ -196,6 +201,13 @@ export class OpenWorldEngine {
     if (richWatercolor) {
       this.atmosphere = new GardenAtmosphereLayer(this.scene, this.world, this.palette, opts.reducedMotion)
       this.initPostProcessing()
+    }
+    if (!isWalkCaptureSession() && this.world.vesperPortal) {
+      this.vesperPortalLandmark = new VesperPortalLandmark(
+        this.world.vesperPortal,
+        opts.reducedMotion,
+      )
+      this.scene.add(this.vesperPortalLandmark.root)
     }
     const skipCc0 =
       typeof window !== 'undefined' &&
@@ -365,7 +377,16 @@ export class OpenWorldEngine {
       }
     }
 
-    // 2. Check click on the koi pond for a gentle chime
+    // 2. Check click on the VESPER Resonance Archway portal
+    if (this.vesperPortalLandmark && this.hooks.onVesperPortalInteract) {
+      const portalHits = this.raycaster.intersectObject(this.vesperPortalLandmark.root, true)
+      if (portalHits.length > 0 && portalHits[0].distance < 24) {
+        this.hooks.onVesperPortalInteract()
+        return
+      }
+    }
+
+    // 3. Check click on the koi pond for a gentle chime
     if (this.terrain?.water) {
       const waterHits = this.raycaster.intersectObject(this.terrain.water, false)
       if (waterHits.length > 0 && waterHits[0].distance < 22) {
@@ -1683,6 +1704,11 @@ export class OpenWorldEngine {
     this.terrain?.dispose()
     this.atmosphere?.dispose()
     this.atmosphere = null
+    if (this.vesperPortalLandmark) {
+      this.scene.remove(this.vesperPortalLandmark.root)
+      this.vesperPortalLandmark.dispose()
+      this.vesperPortalLandmark = null
+    }
     this.disposePostProcessing()
     this.cc0Scenery?.dispose()
     this.cc0Scenery = null
@@ -1773,6 +1799,7 @@ export class OpenWorldEngine {
       this.swayPlants(time)
       this.terrain?.tick?.(time, dt)
       this.atmosphere?.tick(time, dt)
+      this.vesperPortalLandmark?.tick(time, this.player.x, this.player.z)
       this.updateWateringArcs(time)
       this.driftFireflies(dt)
       const near = findNearestPlant(this.player.x, this.player.z, this.world.plants)
@@ -1780,10 +1807,25 @@ export class OpenWorldEngine {
         this.nearby = near
         this.hooks.onProximity(near)
       }
+      const nearPortal = Boolean(
+        this.world.vesperPortal &&
+          !isWalkCaptureSession() &&
+          Math.hypot(
+            this.player.x - this.world.vesperPortal.x,
+            this.player.z - this.world.vesperPortal.z,
+          ) <= 4.6,
+      )
+      if (nearPortal !== this.nearVesperPortal) {
+        this.nearVesperPortal = nearPortal
+        this.hooks.onVesperPortalProximity?.(nearPortal)
+      }
       if (motion.interact && this.interactArmed) {
         if (near) {
           this.interactArmed = false
           this.hooks.onInteract(near)
+        } else if (nearPortal && this.hooks.onVesperPortalInteract) {
+          this.interactArmed = false
+          this.hooks.onVesperPortalInteract()
         } else if (
           this.hooks.onPondInteract &&
           Math.hypot(this.player.x - this.world.pond.x, this.player.z - this.world.pond.z) <= 4.2

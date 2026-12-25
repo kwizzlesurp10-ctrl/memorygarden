@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import type { ArtStyle, GardenGiftType, GardenStreak, Memory, Season } from '@/lib/types'
 import { todPalette, realClockTod, todToDayPeriod } from '@/lib/garden/day-night'
@@ -56,6 +56,10 @@ import { OpenWorldHud, type ScenicBookmarkId } from './OpenWorldHud'
 import type { WalkWeatherMode } from './enhancements'
 import { GardenAmbientEngine, ambientParamsFromGarden } from '@/lib/ambient-garden-engine'
 
+const VesperWalkExperience = lazy(() =>
+  import('./vesper/VesperWalkExperience').then((m) => ({ default: m.VesperWalkExperience })),
+)
+
 export interface OpenWorldGardenProps {
   memories: Memory[]
   season: Season
@@ -97,6 +101,10 @@ export function OpenWorldGarden({
   const [guidedStroll, setGuidedStroll] = useState(false)
   const [weatherMode, setWeatherMode] = useState<WalkWeatherMode>('clear')
   const [soundEnabled, setSoundEnabled] = useState(false)
+  const [vesperOpen, setVesperOpen] = useState(false)
+  const [nearVesperPortal, setNearVesperPortal] = useState(false)
+  const savedGardenPoseRef = useRef<{ x: number; z: number; yaw: number; pitch: number } | null>(null)
+  const soundBeforeVesperRef = useRef(false)
   const currentTodRef = useRef<number>(walkCaptureTod() ?? realClockTod())
   const ambientEngineRef = useRef<GardenAmbientEngine | null>(null)
   const [coarse, setCoarse] = useState(() =>
@@ -231,7 +239,37 @@ export function OpenWorldGarden({
     playerRef.current = player
   }, [player])
 
+  const handleEnterVesper = useCallback(() => {
+    const curPlayer = engineRef.current?.getPlayer() ?? playerRef.current
+    savedGardenPoseRef.current = {
+      x: curPlayer.x,
+      z: curPlayer.z,
+      yaw: curPlayer.yaw,
+      pitch: curPlayer.pitch,
+    }
+    soundBeforeVesperRef.current = soundEnabled
+    if (soundEnabled) {
+      ambientEngineRef.current?.stop()
+    }
+    setNearVesperPortal(false)
+    setNearby(null)
+    setVesperOpen(true)
+  }, [soundEnabled])
+
+  const handleReturnFromVesper = useCallback(() => {
+    setVesperOpen(false)
+    if (soundBeforeVesperRef.current) {
+      setSoundEnabled(true)
+    }
+  }, [])
+
+  const handleEnterVesperRef = useRef(handleEnterVesper)
   useEffect(() => {
+    handleEnterVesperRef.current = handleEnterVesper
+  }, [handleEnterVesper])
+
+  useEffect(() => {
+    if (vesperOpen) return
     const canvas = canvasRef.current
     if (!canvas) return
     const palette = todPalette(walkCaptureTod() ?? realClockTod(), season)
@@ -250,11 +288,17 @@ export function OpenWorldGarden({
             handleHarvestDewRef.current()
           }
         },
+        onVesperPortalProximity: (near) => setNearVesperPortal(near),
+        onVesperPortalInteract: () => handleEnterVesperRef.current(),
       },
     })
     engineRef.current = engine
     setFailed(engine.failed)
     setWorld(engine.getWorld())
+    if (savedGardenPoseRef.current && !captureMode) {
+      const saved = savedGardenPoseRef.current
+      engine.setPlayerPose(saved.x, saved.z, saved.yaw, saved.pitch)
+    }
     const win = window as Window & {
       __mgWalkSceneReady?: () => boolean
       __mgWalkNudgePose?: (pose: {
@@ -374,9 +418,9 @@ export function OpenWorldGarden({
       engine.dispose()
       engineRef.current = null
     }
-    // Mount once; memories/palette stream in via setters.
+    // Mount once per garden-realm session; memories/palette stream in via setters.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  }, [vesperOpen])
 
   useEffect(() => {
     engineRef.current?.setMemories(memories)
@@ -441,7 +485,7 @@ export function OpenWorldGarden({
   }, [weatherMode])
 
   useEffect(() => {
-    if (!soundEnabled) {
+    if (!soundEnabled || vesperOpen) {
       ambientEngineRef.current?.stop()
       return
     }
@@ -457,7 +501,7 @@ export function OpenWorldGarden({
       memories.length,
     )
     void ambientEngineRef.current.start(params)
-  }, [soundEnabled, season, todOverride, weatherMode, memories.length])
+  }, [soundEnabled, vesperOpen, season, todOverride, weatherMode, memories.length])
 
   useEffect(() => {
     return () => {
@@ -480,6 +524,8 @@ export function OpenWorldGarden({
       engineRef.current?.glideToPose({ x: 0.4, z: 34.8, yaw: 0.04, pitch: -0.04 })
     } else if (id === 'pond') {
       engineRef.current?.glideToPose({ x: 5.8, z: 3.4, yaw: 0.64, pitch: -0.14 })
+    } else if (id === 'vesper') {
+      engineRef.current?.glideToPose({ x: 23.6, z: -19.8, yaw: -0.82, pitch: 0.02 })
     } else {
       engineRef.current?.glideToPose({ x: 0.0, z: -13.4, yaw: 0.0, pitch: 0.02 })
     }
@@ -580,6 +626,20 @@ export function OpenWorldGarden({
 
   const canHarvestDew = isNearPond(player.x, player.z) && canHarvestMorningDew(lastDewHarvestDate)
 
+  if (vesperOpen) {
+    return (
+      <Suspense
+        fallback={
+          <div className="flex h-full w-full items-center justify-center bg-[#07080e] text-sm text-[#c6a0ff]">
+            Tuning into VESPER Sonic Sanctuary…
+          </div>
+        }
+      >
+        <VesperWalkExperience onReturnToGarden={handleReturnFromVesper} />
+      </Suspense>
+    )
+  }
+
   return (
     <div
       className="relative h-full w-full overflow-hidden bg-[#0d0913]"
@@ -658,6 +718,8 @@ export function OpenWorldGarden({
         onCycleWeather={handleCycleWeather}
         soundEnabled={soundEnabled}
         onToggleSound={() => setSoundEnabled((s) => !s)}
+        nearVesperPortal={nearVesperPortal}
+        onEnterVesper={handleEnterVesper}
       />
     </div>
   )

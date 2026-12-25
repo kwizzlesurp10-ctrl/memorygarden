@@ -55,6 +55,26 @@ export function OpenWorldMinimap({ world, player, hasMorningDew = false }: OpenW
       ctx.restore()
     }
 
+    // VESPER Resonance Archway portal beacon
+    if (world.vesperPortal) {
+      const vp = worldToMinimap(world.vesperPortal.x, world.vesperPortal.z, world.bounds, SIZE)
+      ctx.save()
+      ctx.strokeStyle = 'rgba(138, 180, 255, 0.85)'
+      ctx.lineWidth = 1.4
+      ctx.beginPath()
+      ctx.arc(vp.x, vp.y, 4.8, 0, Math.PI * 2)
+      ctx.stroke()
+      ctx.fillStyle = '#c6a0ff'
+      ctx.beginPath()
+      ctx.moveTo(vp.x, vp.y - 3.2)
+      ctx.lineTo(vp.x + 3.2, vp.y)
+      ctx.lineTo(vp.x, vp.y + 3.2)
+      ctx.lineTo(vp.x - 3.2, vp.y)
+      ctx.closePath()
+      ctx.fill()
+      ctx.restore()
+    }
+
     // Garden Bond indicator at entrance
     if (world.hasGardenBonds) {
       const gPos = worldToMinimap(world.gate.x, world.gate.z - 2.8, world.bounds, SIZE)

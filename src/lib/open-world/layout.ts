@@ -19,7 +19,7 @@ import {
   SEPARATION_GAP,
   WORLD_HALF,
 } from './constants'
-import type { GardenWorld, Vec2, WorldBed, WorldPlant } from './types'
+import type { GardenWorld, Vec2, WorldBed, WorldPlant, WorldPortal } from './types'
 import { memoryPrimaryLabel } from '@/lib/memory-display'
 import {
   applyDualStageRowCapture,
@@ -38,6 +38,13 @@ const BEDS: WorldBed[] = [
 ]
 
 export const SANCTUARY_CIRCLE = { x: 0, z: -25, radius: 7.0 }
+
+export const VESPER_PORTAL: WorldPortal = {
+  x: 26.5,
+  z: -22.5,
+  yaw: 0.72,
+  radius: 3.1,
+}
 
 const STAGE_RADIUS: Record<PlantStage, number> = {
   seed: 0.18,
@@ -171,7 +178,16 @@ function buildPaths(): GardenWorld['paths'] {
   }
   const sanctuaryRing = { points: ringPoints, width: PATH_WIDTH * 0.7 }
 
-  return [{ points: spine, width: PATH_WIDTH }, ...branches, sanctuaryRing]
+  const vesperBranch = {
+    points: [
+      { x: 16, z: -15 },
+      { x: 21.5, z: -18.5 },
+      { x: VESPER_PORTAL.x, z: VESPER_PORTAL.z },
+    ],
+    width: PATH_WIDTH * 0.72,
+  }
+
+  return [{ points: spine, width: PATH_WIDTH }, ...branches, sanctuaryRing, vesperBranch]
 }
 
 /**
@@ -184,6 +200,7 @@ export function layoutGardenWorld(memories: Memory[], season: Season = 'spring')
   const shed = { x: -30, z: 20, width: 4.2, depth: 3.2, yaw: 0.2 }
   const gate = { x: 0, z: 38 }
   const sanctuaryCircle = { ...SANCTUARY_CIRCLE }
+  const vesperPortal = { ...VESPER_PORTAL }
 
   const storedGifts = loadGardenGifts()
 
@@ -232,6 +249,15 @@ export function layoutGardenWorld(memories: Memory[], season: Season = 'spring')
       )
       x = scClear.x
       z = scClear.z
+      const portalClear = pushOutOfCircle(
+        x,
+        z,
+        vesperPortal.x,
+        vesperPortal.z,
+        vesperPortal.radius + radius + 0.8,
+      )
+      x = portalClear.x
+      z = portalClear.z
     }
 
     const initM = memory.growthMetrics?.vitality ?? 80.0
@@ -280,6 +306,9 @@ export function layoutGardenWorld(memories: Memory[], season: Season = 'spring')
       const scClear = pushOutOfCircle(p.x, p.z, sanctuaryCircle.x, sanctuaryCircle.z, sanctuaryCircle.radius + p.radius + 0.8)
       p.x = scClear.x
       p.z = scClear.z
+      const portalClear = pushOutOfCircle(p.x, p.z, vesperPortal.x, vesperPortal.z, vesperPortal.radius + p.radius + 0.8)
+      p.x = portalClear.x
+      p.z = portalClear.z
     }
     clampPlant(p, half)
   }
@@ -317,6 +346,7 @@ export function layoutGardenWorld(memories: Memory[], season: Season = 'spring')
     gate,
     beds: BEDS,
     sanctuaryCircle,
+    vesperPortal,
     hasGardenBonds: bondCheck.active,
     bondPartnerName: bondCheck.partnerName,
     groveMilestone,
