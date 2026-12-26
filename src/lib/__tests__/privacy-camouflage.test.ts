@@ -197,9 +197,10 @@ describe('Four-Tier Privacy & Camouflage Engine', () => {
     const world = layoutGardenWorld(memories, 'spring')
     const tree = world.plants[0]
 
-    // Elder tree has large visual canopy radius (> 1.3m) but clamped trunk colliderRadius (0.22m)
+    // Elder ancient_oak: wide canopy for visuals; trunk collider scales up but stays capped (see plantColliderRadius)
     expect(tree.radius).toBeGreaterThan(1.0)
-    expect(tree.colliderRadius).toBeLessThanOrEqual(0.22)
+    expect(tree.colliderRadius).toBeLessThanOrEqual(0.56)
+    expect(tree.colliderRadius).toBeGreaterThan(0.3)
 
     // Place player slightly inside the trunk collider
     const pushed = resolveDepenetration(tree.x + 0.05, tree.z, world)
