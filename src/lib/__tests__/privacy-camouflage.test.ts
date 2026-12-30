@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Memory } from '../types'
-import { layoutGardenWorld } from '../open-world/layout'
+import { layoutGardenWorld, plantColliderRadius } from '../open-world/layout'
 import { resolveDepenetration } from '../open-world/locomotion'
 import { PLAYER_RADIUS } from '../open-world/constants'
 import {
@@ -197,13 +197,15 @@ describe('Four-Tier Privacy & Camouflage Engine', () => {
     const world = layoutGardenWorld(memories, 'spring')
     const tree = world.plants[0]
 
-    // Elder tree has large visual canopy radius (> 1.3m) but clamped trunk colliderRadius (0.22m)
+    const trunk = plantColliderRadius('elder', 'ancient_oak')
+    // Elder oak: wide visual canopy with a trunk collider smaller than canopy radius
     expect(tree.radius).toBeGreaterThan(1.0)
-    expect(tree.colliderRadius).toBeLessThanOrEqual(0.22)
+    expect(tree.colliderRadius).toBe(trunk)
+    expect(trunk).toBeLessThan(tree.radius)
 
     // Place player slightly inside the trunk collider
     const pushed = resolveDepenetration(tree.x + 0.05, tree.z, world)
     const newDist = Math.hypot(pushed.x - tree.x, pushed.z - tree.z)
-    expect(newDist).toBeGreaterThanOrEqual(PLAYER_RADIUS + (tree.colliderRadius ?? 0.22))
+    expect(newDist).toBeGreaterThanOrEqual(PLAYER_RADIUS + trunk)
   })
 })
