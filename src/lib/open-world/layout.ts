@@ -85,9 +85,14 @@ const STAGE_COLLIDER_RADIUS: Record<PlantStage, number> = {
   elder: 0.38,
 }
 
+const TREE_TRUNK_COLLIDER_CAP = 0.22
+
 export function plantColliderRadius(stage: PlantStage, variety: PlantVariety): number {
-  const base = STAGE_COLLIDER_RADIUS[stage] ?? 0.22
-  return TREE_VARIETIES.has(variety) ? Math.min(0.56, base * 1.4) : base
+  const base = STAGE_COLLIDER_RADIUS[stage] ?? TREE_TRUNK_COLLIDER_CAP
+  if (TREE_VARIETIES.has(variety)) {
+    return Math.min(TREE_TRUNK_COLLIDER_CAP, base)
+  }
+  return base
 }
 
 /**
